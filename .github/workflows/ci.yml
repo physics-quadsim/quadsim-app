@@ -1,0 +1,27 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: quadsim-app
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: quadsim-app }
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/quadsim-core
+          path: quadsim-core
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/quadsim-control
+          path: quadsim-control
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run pytest
+      - run: npm ci && npm run build
+        working-directory: quadsim-app/web
