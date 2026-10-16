@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -1328,8 +1328,8 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "pydantic", specifier = ">=2.7" },
-    { name = "quadsim-control", editable = "../quadsim-control" },
-    { name = "quadsim-core", editable = "../quadsim-core" },
+    { name = "quadsim-control", git = "https://github.com/physics-quadsim/quadsim-control?branch=main" },
+    { name = "quadsim-core", git = "https://github.com/physics-quadsim/quadsim-core?branch=main" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
 
@@ -1343,7 +1343,7 @@ dev = [
 [[package]]
 name = "quadsim-control"
 version = "0.1.0"
-source = { editable = "../quadsim-control" }
+source = { git = "https://github.com/physics-quadsim/quadsim-control?branch=main#0c4aedd2cb27807390dce8244d350cbb8955bf6b" }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1353,39 +1353,13 @@ dependencies = [
     { name = "quadsim-core" },
 ]
 
-[package.metadata]
-requires-dist = [
-    { name = "matplotlib", specifier = ">=3.8" },
-    { name = "numpy", specifier = ">=1.26" },
-    { name = "pandas", specifier = ">=2.1" },
-    { name = "pyyaml", specifier = ">=6" },
-    { name = "quadsim-core", editable = "../quadsim-core" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=8" },
-    { name = "ruff", specifier = ">=0.6" },
-]
-
 [[package]]
 name = "quadsim-core"
 version = "0.1.0"
-source = { editable = "../quadsim-core" }
+source = { git = "https://github.com/physics-quadsim/quadsim-core?branch=main#412fe992d25b2d277dadc5b4ec2bcdd116b735bc" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "numpy", specifier = ">=1.26" }]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "matplotlib", specifier = ">=3.8" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "ruff", specifier = ">=0.6" },
-    { name = "scipy", specifier = ">=1.11" },
 ]
 
 [[package]]

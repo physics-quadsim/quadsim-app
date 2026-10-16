@@ -20,8 +20,8 @@ dev = ["pytest>=8", "httpx2", "ruff>=0.6"]
 # quadsim-core = { git = "https://github.com/<org>/quadsim-core", tag = "v0.1.0" }
 # quadsim-control = { git = "https://github.com/<org>/quadsim-control", tag = "v0.1.0" }
 [tool.uv.sources]
-quadsim-core = { path = "../quadsim-core", editable = true }
-quadsim-control = { path = "../quadsim-control", editable = true }
+quadsim-core = { git = "https://github.com/physics-quadsim/quadsim-core", branch = "main" }
+quadsim-control = { git = "https://github.com/physics-quadsim/quadsim-control", branch = "main" }
 
 [build-system]
 requires = ["hatchling"]
