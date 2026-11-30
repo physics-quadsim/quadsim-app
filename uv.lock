@@ -1343,7 +1343,7 @@ dev = [
 [[package]]
 name = "quadsim-control"
 version = "0.1.0"
-source = { git = "https://github.com/physics-quadsim/quadsim-control?branch=main#0c4aedd2cb27807390dce8244d350cbb8955bf6b" }
+source = { git = "https://github.com/physics-quadsim/quadsim-control?branch=main#926d91fba4054f010b6c9d0284f29766583d07c1" }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1356,7 +1356,7 @@ dependencies = [
 [[package]]
 name = "quadsim-core"
 version = "0.1.0"
-source = { git = "https://github.com/physics-quadsim/quadsim-core?branch=main#412fe992d25b2d277dadc5b4ec2bcdd116b735bc" }
+source = { git = "https://github.com/physics-quadsim/quadsim-core?branch=main#29a3240e39b1a5c0088c31fdf85f9bb7a0cc0a80" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
