@@ -50,4 +50,5 @@
 - `force` — мир, полная сила (Н)
 - `torque` — тело, относительно ЦМ (Н·м)
 
-`GET /api/params` отдаёт параметры дрона по умолчанию: `mass`, `arm`, `max_thrust`, `hover_thrust`, `motor_layout`, `dt`.
+`GET /api/params` отдаёт параметры дрона по умолчанию: `mass`, `arm`, `max_thrust`, `hover_thrust`, `motor_layout`, `dt`,
+а также `mock: bool`, то есть состояние считает `mock.py`, а не quadsim-core/control (см. README).

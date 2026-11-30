@@ -9,9 +9,13 @@
   <body>
     <div id="viewport"></div>
     <div id="hud">
-      <div class="hud-title">Квадрокоптер <span id="conn" class="conn off">нет связи</span></div>
+      <div class="hud-title">
+        Квадрокоптер <span id="conn" class="conn off">нет связи</span>
+        <span id="mock" class="conn mock" hidden title="quadsim-core ещё заглушка: состояние считает server/quadsim_server/mock.py">MOCK</span>
+      </div>
       <div id="hud-body"></div>
     </div>
+    <div id="hint">ЛКМ — вращать · ПКМ — сдвиг · колесо — зум · двойной клик по земле — цель · Space R C G</div>
     <div id="charts"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

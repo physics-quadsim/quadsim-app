@@ -13,19 +13,17 @@ from quadsim_core import quaternion as Q
 
 from . import protocol as P
 
-DT = 0.002  # с, шаг физики (500 Гц)
-START = np.array([0.0, 0.0, 0.0])  # стартуем с земли
+DT = 0.002
+START = np.array([0.0, 0.0, 0.0])
 
 
 class Session:
     def __init__(self) -> None:
-        self.nominal = DroneParams()  # что «знает» автопилот
+        self.nominal = DroneParams()
         self.payload: tuple[float, np.ndarray] = (0.0, np.zeros(3))
         self.com_offset = np.zeros(3)
         self.health = np.ones(4)
         self.reset()
-
-    # ---------- жизненный цикл ----------
 
     def reset(self) -> None:
         self.t = 0.0
@@ -52,8 +50,6 @@ class Session:
         if np.any(self.com_offset):
             p = shift_com(p, p.com_offset + self.com_offset)
         self.params = p
-
-    # ---------- команды из браузера ----------
 
     def handle(self, msg: P.ClientMessage) -> None:
         match msg:
@@ -83,8 +79,6 @@ class Session:
                 self.reset()
             case P.Pause(on=on):
                 self.paused = on
-
-    # ---------- физика ----------
 
     def wind(self, t: float) -> np.ndarray:
         w = self.wind_mean.copy()
@@ -119,13 +113,13 @@ class Session:
             "t": round(self.t, 4),
             "pos": s.pos.tolist(),
             "vel": s.vel.tolist(),
-            "quat": s.quat.tolist(),  # w, x, y, z — тело -> мир, z вверх
-            "euler": np.degrees(Q.to_euler(s.quat)).tolist(),  # крен, тангаж, рыскание, °
+            "quat": s.quat.tolist(),
+            "euler": np.degrees(Q.to_euler(s.quat)).tolist(),
             "omega": s.omega.tolist(),
-            "thrust": effective_thrust(p, self.last_thrust).tolist(),  # что моторы реально дают
+            "thrust": effective_thrust(p, self.last_thrust).tolist(),
             "health": p.motor_health.tolist(),
-            "force": force.tolist(),  # мир, Н
-            "torque": torque.tolist(),  # тело, Н·м
+            "force": force.tolist(),
+            "torque": torque.tolist(),
             "wind": wind.tolist(),
             "mass": p.mass,
             "com": p.com_offset.tolist(),

@@ -4,7 +4,7 @@
   --muted: #8b95a3;
   --ok: #3ccf8e;
   --bad: #ff5d5d;
-  --charts-h: 220px;
+  --charts-h: 300px;
 }
 
 * { box-sizing: border-box; }
@@ -49,18 +49,51 @@ html, body {
   bottom: 0;
   height: var(--charts-h);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 2px 8px;
   padding: 6px;
   background: #12161c;
   border-top: 1px solid #222a33;
 }
 
-.chart { min-width: 0; overflow: hidden; }
+body.no-charts { --charts-h: 0px; }
+body.no-charts #charts { display: none; }
+
+.chart { min-width: 0; min-height: 0; overflow: hidden; }
+.chart .u-legend { margin-top: -2px; }
+.chart .u-legend .u-series { padding: 0 4px; }
 .chart .u-title { font-size: 12px; font-weight: 600; color: var(--text); }
 .chart .u-legend { font-size: 11px; color: var(--muted); }
 .chart .u-legend .u-value { min-width: 46px; display: inline-block; }
 
-.lil-gui.root { --width: 290px; max-height: calc(100vh - var(--charts-h) - 20px); overflow-y: auto; }
+body .lil-gui.lil-root.lil-auto-place {
+  --width: 290px;
+  top: 8px;
+  right: 8px;
+  max-height: calc(100vh - var(--charts-h) - 16px);
+  overflow-y: auto;
+  border-radius: 8px;
+}
 
-.charts-todo { grid-column: 1 / -1; display: grid; place-items: center; color: var(--muted); }
+.conn.mock { background: rgba(255, 197, 61, 0.18); color: #ffc53d; cursor: help; pointer-events: auto; }
+#hud-body em { font-style: normal; color: #ffc53d; }
+
+.bars { display: flex !important; justify-content: flex-start !important; gap: 6px !important; margin-top: 8px; }
+.bar { position: relative; width: 22px; height: 44px; background: rgba(255, 255, 255, 0.07); border-radius: 3px; overflow: hidden; }
+.bar i { position: absolute; left: 0; right: 0; bottom: 0; background: #ffc53d; }
+.bar.bad i { background: var(--bad); }
+.bar.bad { outline: 1px solid var(--bad); }
+.bar b { position: absolute; inset: auto 0 2px 0; text-align: center; font-size: 10px; color: #fff; mix-blend-mode: difference; }
+
+#hint {
+  position: absolute;
+  left: 12px;
+  bottom: calc(var(--charts-h) + 8px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(18, 22, 28, 0.55);
+  color: #cfd5dd;
+  font-size: 11px;
+  pointer-events: none;
+}

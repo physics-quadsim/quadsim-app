@@ -29,7 +29,7 @@ class SetAutopilot(BaseModel):
 class SetTarget(BaseModel):
     type: Literal["target"]
     pos: Vec3
-    yaw: float = 0.0  # рад
+    yaw: float = 0.0
 
 
 class SetWind(BaseModel):
@@ -50,8 +50,8 @@ class TriggerGust(BaseModel):
 
 class SetPayload(BaseModel):
     type: Literal["payload"]
-    mass: float = Field(ge=0)  # кг, 0 = без груза
-    position: Vec3 = [0.0, 0.0, -0.05]  # оси тела, от центра рамы
+    mass: float = Field(ge=0)
+    position: Vec3 = [0.0, 0.0, -0.05]
 
 
 class SetComOffset(BaseModel):

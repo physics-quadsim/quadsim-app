@@ -1,5 +1,3 @@
-// WebSocket с автопереподключением. Формат сообщений — PROTOCOL.md.
-
 export class Socket {
   constructor(path = '/ws') {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
