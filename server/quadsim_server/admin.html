@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QuadSim · Управление сессиями</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #15181d; --panel: #22272e; --field: #191d23; --line: #404955;
+      --ink: #f3f5f8; --muted: #b6c0cd; --ok: #74d4a0; --accent: #ff8c54;
+      font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--ink); background: var(--page);
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        color-scheme: light;
+        --page: #eef2f6; --panel: white; --field: #f6f8fa; --line: #c9d2dc;
+        --ink: #172534; --muted: #4a6073; --ok: #117449; --accent: #be490f;
+      }
+    }
+    * { box-sizing: border-box }
+    [hidden] { display: none !important }
+    body { margin: 0 }
+    main { width: min(460px, 100% - 32px); margin: clamp(24px, 12vh, 118px) auto }
+    header, .row, .stepper, .check { display: flex; align-items: center; gap: 8px }
+    header { font-size: 19px; font-weight: 650; letter-spacing: -.5px; margin-bottom: 18px }
+    header svg { color: #ff713a }
+    #status { margin-left: auto; font-size: 13px; font-weight: 400; letter-spacing: normal; color: var(--muted) }
+    #status::before { content: ''; display: inline-block; height: 7px; width: 7px; border-radius: 50%; background: currentColor; margin-right: 7px }
+    #status.live::before { background: var(--ok) }
+    section { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: clamp(16px,5vw,26px) }
+    h1 { margin: 0 0 18px; font-size: 21px; letter-spacing: -.45px }
+    .row { justify-content: space-between }
+    #count { font: 600 28px/1.3 ui-monospace, monospace }
+    p, #free, .check, footer { font-size: 13px; color: var(--muted) }
+    p { margin: 9px 0 0 }
+    .track { margin-top: 10px; border-radius: 4px; background: var(--line); overflow: hidden }
+    #fill { height: 6px; background: var(--accent) }
+    form { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 19px }
+    label { font-weight: 550; font-size: 14px }
+    input, button { margin: 0; color: inherit; font: inherit; accent-color: var(--accent) }
+    button, .stepper { border: 1px solid var(--line); border-radius: 5px }
+    button { cursor: pointer; min-height: 44px; background: var(--field) }
+    button:hover:enabled { filter: brightness(1.13) }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+    :disabled { opacity: .48; cursor: default }
+    .stepper { gap: 0; width: 100%; margin-top: 10px; background: var(--field) }
+    .stepper button { font-size: 22px; width: 52px; border: 0; background: transparent }
+    #limit { text-align: center; background: transparent; appearance: textfield; border: 0; border-inline: 1px solid var(--line); font: 600 18px ui-monospace, monospace; flex: 1; min-width: 0; height: 32px }
+    #limit::-webkit-inner-spin-button { appearance: none }
+    .check { cursor: pointer; margin-block: 12px 18px; font-weight: 400 }
+    .check input { width: 16px; height: 16px }
+    #save { font-weight: 600; width: 100%; color: #17191c; background: #ff9159; border: 0 }
+    #save:disabled { background: var(--line); color: var(--ink); opacity: .8 }
+    footer { margin: 15px 2px }
+    #message { color: var(--accent); margin: 12px 0 0 }
+    #message:empty { margin: 0 }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M7 7L25 25M7 25L25 7" stroke="currentColor" stroke-width="4"/>
+        <g fill="currentColor"><circle cx="7" cy="7" r="6"/><circle cx="25" cy="7" r="6"/><circle cx="7" cy="25" r="6"/><circle cx="25" cy="25" r="6"/></g>
+        <path d="M7 7h.1M7 25h.1M25 25h.1M25 7h.1" stroke="var(--page)" stroke-width="5" stroke-linecap="round"/>
+      </svg>
+      QuadSim <span id="status">Подключение</span>
+    </header>
+    <section>
+      <h1>Сессии симулятора</h1>
+      <div id="panel" hidden>
+        <div class="row"><output id="count"></output><span id="free"></span></div>
+        <div class="track"><div id="fill"></div></div>
+        <p>Одна подключённая вкладка занимает одно место, даже на паузе.</p>
+        <form id="form">
+          <label for="limit">Общий лимит одновременных сессий</label>
+          <div class="stepper">
+            <button type="button" id="minus" aria-label="Уменьшить лимит">−</button>
+            <input id="limit" type="number" min="1" max="2147483647" step="1" inputmode="numeric" required>
+            <button type="button" id="plus" aria-label="Увеличить лимит">+</button>
+          </div>
+          <label class="check"><input id="unlimited" type="checkbox">Без ограничения</label>
+          <button id="save" disabled>Сохранить</button>
+        </form>
+      </div>
+      <p id="message" role="status"></p>
+    </section>
+    <footer>Изменения действуют сразу на все процессы. Текущие полёты продолжатся, даже если уменьшить лимит.</footer>
+  </main>
+  <script>
+    (() => {
+      const byId = id => document.getElementById(id);
+      const input = byId('limit'), unlimited = byId('unlimited'), status = byId('status');
+      const message = byId('message'), save = byId('save');
+      const key = location.hash.slice(1);
+      history.replaceState(null, '', location.pathname);
+      let current, dirty = false, saving = false, timer, request;
+      const chosen = () => unlimited.checked ? 0 : input.valueAsNumber;
+
+      function controls() {
+        input.disabled = saving || unlimited.checked;
+        unlimited.disabled = saving;
+        byId('minus').disabled = input.disabled || input.valueAsNumber <= 1;
+        byId('plus').disabled = input.disabled || input.valueAsNumber >= Number(input.max);
+        save.disabled = saving || !dirty || current === chosen() || !input.validity.valid;
+        save.textContent = saving ? 'Сохранение…' : 'Сохранить';
+      }
+      function change() {
+        dirty = chosen() !== current;
+        message.textContent = '';
+        controls();
+      }
+      byId('minus').onclick = () => { input.stepDown(); change(); };
+      byId('plus').onclick = () => { input.stepUp(); change(); };
+      input.oninput = unlimited.onchange = change;
+      function denied() {
+        status.textContent = 'Нет доступа';
+        status.className = '';
+        byId('panel').hidden = true;
+        message.textContent = 'Откройте полную ссылку с ключом, которую вы получили на сервере.';
+      }
+      async function refresh(write = false) {
+        clearTimeout(timer);
+        request?.abort();
+        const controller = request = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 8000);
+        saving = write;
+        controls();
+        try {
+          const response = await fetch(location.pathname + '/sessions', {
+            method: write ? 'PUT' : 'GET', cache: 'no-store', redirect: 'error',
+            headers: { 'X-QuadSim-Key': key, 'Content-Type': 'application/json' },
+            body: write ? JSON.stringify({ limit: chosen() }) : undefined,
+            signal: controller.signal,
+          });
+          if (controller !== request) return;
+          if ([401,403,404].includes(response.status)) return denied();
+          if (!response.ok) throw new Error();
+          const { active, limit } = await response.json();
+          if (controller !== request) return;
+          status.className = 'live';
+          status.textContent = 'На связи';
+          byId('panel').hidden = false;
+          byId('count').textContent = active + ' из ' + (limit || '∞');
+          byId('free').textContent = !limit ? 'Без ограничения' : active >= limit
+            ? 'Нет свободных мест' : 'Свободно ' + (limit - active);
+          byId('fill').style.width = (limit ? Math.min(100, 100 * active / limit) : 0) + '%';
+          if (write) {
+            dirty = false;
+            message.textContent = 'Сохранено';
+          } else if (current !== limit) {
+            message.textContent = dirty ? 'Лимит изменён в другой вкладке. Проверьте значение.' : '';
+          }
+          if (write || (!dirty && current !== limit)) {
+            input.value = limit || 5;
+            unlimited.checked = !limit;
+          }
+          current = limit;
+        } catch {
+          if (controller !== request) return;
+          status.className = '';
+          status.textContent = 'Нет связи';
+          if (write) message.textContent = 'Не удалось подтвердить сохранение. Проверьте лимит.';
+        } finally {
+          clearTimeout(timeout);
+          if (controller === request) {
+            saving = false;
+            controls();
+            if (status.textContent !== 'Нет доступа') timer = setTimeout(refresh, 4000);
+          }
+        }
+      }
+      byId('form').onsubmit = event => {
+        event.preventDefault();
+        if (!save.disabled) refresh(true);
+      };
+      if (key) refresh();
+      else denied();
+    })();
+  </script>
+</body>
+</html>

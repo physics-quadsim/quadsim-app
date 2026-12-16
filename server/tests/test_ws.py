@@ -1,10 +1,9 @@
-import asyncio
-
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from quadsim_server import main
 from quadsim_server import protocol as P
+from quadsim_server.capacity import Capacity
 from quadsim_server.main import app
 from quadsim_server.mock import MockSession
 from quadsim_server.session import Session
@@ -28,8 +27,8 @@ def test_params():
     assert r.status_code == 200 and r.json()["max_thrust"] > r.json()["hover_thrust"]
 
 
-def test_session_limit_and_release(monkeypatch):
-    monkeypatch.setattr(main, "slots", asyncio.Semaphore(1))
+def test_session_limit_and_release(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "capacity", Capacity(tmp_path, 1))
     with client.websocket_connect("/ws") as first:
         state = recv_state(first)
         with client.websocket_connect("/ws") as second:

@@ -20,21 +20,26 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import contextmanager_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from quadsim_core import MOTOR_LAYOUT, DroneParams, State, step
 
+from .admin import panel
+from .capacity import Capacity
 from .mock import MockSession
 from .protocol import client_message
 from .session import DT, Session
 
 FPS = 60
 MAX_STEPS_PER_FRAME = 50
-MAX_SESSIONS = int(os.getenv("QUADSIM_MAX_SESSIONS", "0"))
-# Один счётчик на процесс Uvicorn. Ноль оставляет число сессий без ограничений.
-slots = asyncio.Semaphore(MAX_SESSIONS) if MAX_SESSIONS else None
+capacity = Capacity(
+    Path(os.getenv("QUADSIM_STATE_DIR", ".quadsim")),
+    int(os.getenv("QUADSIM_MAX_SESSIONS", "0")),
+)
 
 app = FastAPI(title="quadsim")
+app.include_router(panel(capacity))
 log = logging.getLogger("uvicorn.error")
 
 
@@ -74,13 +79,11 @@ def params() -> dict:
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
     await ws.accept()
-    if slots is None:
+    async with contextmanager_in_threadpool(capacity.session()) as admitted:
+        if not admitted:
+            await ws.close(code=1013, reason="All simulation slots are in use")
+            return
         await _run_session(ws)
-    elif slots.locked():
-        await ws.close(code=1013, reason="All simulation slots are in use")
-    else:
-        async with slots:
-            await _run_session(ws)
 
 
 async def _run_session(ws: WebSocket) -> None:
