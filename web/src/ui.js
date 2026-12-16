@@ -1,6 +1,6 @@
 import {
   createIcons, createElement, CircleHelp, Download, ChevronDown, Wind, ArrowUp,
-  Maximize, Minimize, Pause, Play, RotateCcw, Eraser, X,
+  Maximize, Minimize, Pause, Play, RotateCcw, Eraser, X, Sun, Moon,
 } from 'lucide';
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +11,21 @@ const directions = ['На восток', 'На северо-восток', 'На
 
 export function createUI(socket, params, hooks) {
   createIcons({ icons: { CircleHelp, Download, ChevronDown, Wind, ArrowUp, Maximize, Pause, RotateCcw, Eraser, X } });
+  const theme = $('theme');
+  function applyTheme(light) {
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    theme.title = light ? 'Включить тёмную тему' : 'Включить светлую тему';
+    theme.setAttribute('aria-label', theme.title);
+    theme.replaceChildren(createElement(light ? Moon : Sun));
+    hooks.onTheme(light);
+  }
+  applyTheme(document.documentElement.dataset.theme === 'light');
+  theme.onclick = () => {
+    applyTheme(document.documentElement.dataset.theme !== 'light');
+    try {
+      localStorage.setItem('quadsim.theme', document.documentElement.dataset.theme);
+    } catch { /* В приватном режиме выбор действует до перезагрузки. */ }
+  };
   const hover = +params.hover_thrust.toFixed(3);
   const defaults = {
     autopilot: true, paused: false,

@@ -1,7 +1,7 @@
 """Одна симуляция на одно подключение браузера.
 
-Сервер сам ничего не считает: физика — quadsim_core.step, регулятор и
-воздействия — quadsim_control. Здесь только состояние сессии и склейка.
+Динамика полёта — quadsim_core.step, регулятор и воздействия — quadsim_control.
+Сессия дополнительно моделирует остановку при контакте с землёй.
 """
 
 from __future__ import annotations
@@ -101,7 +101,16 @@ class Session:
                 thrust = self.manual_thrust
             self.last_thrust = thrust
             self.last_wind = w
-            self.state = step(self.state, self.params, thrust, w, DT)
+            previous = self.state
+            self.state = step(previous, self.params, thrust, w, DT)
+            # Ядро ограничивает только высоту и вертикальную скорость.
+            # При контакте без проскальзывания сохраняем позу первого касания.
+            if self.params.ground and self.state.pos[2] == 0 and self.state.vel[2] <= 0:
+                self.state.vel.fill(0)
+                self.state.omega.fill(0)
+                if previous.pos[2] == 0:
+                    self.state.pos[:] = previous.pos
+                    self.state.quat[:] = previous.quat
             self.t += DT
 
     def snapshot(self) -> dict:

@@ -219,7 +219,8 @@ class MockSession:
                 self.pos[2] = 0.0
                 if self.vel[2] < 0:
                     self.vel[:] = 0.0
-                    self.omega *= 0.5
+                    self.omega[:] = 0.0
+                    self.grounded = True
 
         self.last_thrust, self.last_wind = thrust, wind
         self.last_force, self.last_torque = force, torque

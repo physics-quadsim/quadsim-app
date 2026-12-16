@@ -1,8 +1,14 @@
+import asyncio
+
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
+from quadsim_server import main
 from quadsim_server import protocol as P
 from quadsim_server.main import app
 from quadsim_server.mock import MockSession
+from quadsim_server.session import Session
+from starlette.websockets import WebSocketDisconnect
 
 client = TestClient(app)
 
@@ -20,6 +26,19 @@ def recv_state(ws):
 def test_params():
     r = client.get("/api/params")
     assert r.status_code == 200 and r.json()["max_thrust"] > r.json()["hover_thrust"]
+
+
+def test_session_limit_and_release(monkeypatch):
+    monkeypatch.setattr(main, "slots", asyncio.Semaphore(1))
+    with client.websocket_connect("/ws") as first:
+        state = recv_state(first)
+        with client.websocket_connect("/ws") as second:
+            with pytest.raises(WebSocketDisconnect) as error:
+                second.receive_json()
+            assert error.value.code == 1013
+        assert recv_state(first)["t"] > state["t"]
+    with client.websocket_connect("/ws") as replacement:
+        assert recv_state(replacement)["type"] == "state"
 
 
 def test_state_stream_matches_protocol():
@@ -49,7 +68,7 @@ def test_commands_and_validation():
         assert not msg["autopilot"] and msg["wind"] == [3.0, 0.0, 0.0]
 
 
-def run(s: MockSession, seconds: float) -> None:
+def run(s: MockSession | Session, seconds: float) -> None:
     s.advance(int(seconds / 0.002))
 
 
@@ -85,3 +104,40 @@ def test_mock_motor_failure_crashes():
     s.handle(P.SetMotorHealth(type="motor_health", motor=1, health=0.0))
     run(s, 3)
     assert s.pos[2] == 0.0 and np.isfinite(s.quat).all()
+
+
+@pytest.mark.parametrize("session", [Session, MockSession])
+def test_unbalanced_thrust_stops_at_ground_contact(session):
+    s = session()
+    run(s, 4)
+    s.handle(P.SetAutopilot(type="autopilot", on=False))
+    s.handle(P.SetMotors(type="set_motors", thrust=[3.412, 2.471, 2.471, 2.471]))
+    run(s, 0.6)
+    airborne = s.snapshot()
+    assert airborne["pos"][2] > 0 and np.linalg.norm(airborne["omega"]) > 1
+    for _ in range(500):
+        s.advance(1)
+        impact = s.snapshot()
+        if impact["pos"][2] == 0:
+            break
+    assert impact["pos"][2] == 0 and abs(impact["euler"][0]) > 45
+    assert impact["vel"] == impact["omega"] == [0, 0, 0]
+    run(s, 1)
+    for key in ("pos", "quat", "vel", "omega"):
+        assert s.snapshot()[key] == impact[key]
+    s.handle(P.Reset(type="reset"))
+    run(s, 1)
+    assert s.snapshot()["pos"][2] > 0
+
+
+@pytest.mark.parametrize("session", [Session, MockSession])
+def test_level_landing_allows_another_takeoff(session):
+    s = session()
+    run(s, 1)
+    s.handle(P.SetAutopilot(type="autopilot", on=False))
+    s.handle(P.SetMotors(type="set_motors", thrust=[0] * 4))
+    run(s, 2)
+    assert s.snapshot()["pos"][2] == 0
+    s.handle(P.SetMotors(type="set_motors", thrust=[3] * 4))
+    run(s, 0.5)
+    assert s.snapshot()["pos"][2] > 0

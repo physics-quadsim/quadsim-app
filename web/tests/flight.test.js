@@ -55,6 +55,23 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
   await until(s => s.paused);
   const pausedAt = state.t;
 
+  await t.test('Смена темы сохраняет паузу, данные и выбор графика', async () => {
+    const theme = () => page.getAttribute('html', 'data-theme');
+    assert.equal(await theme(), 'dark');
+    await click('graphs');
+    const color = () => page.locator('.chart').first().locator('.u-marker').nth(1)
+      .evaluate(el => el.style.borderColor);
+    const dark = await color();
+    await click('theme');
+    assert.equal(await theme(), 'light');
+    assert.notEqual(await color(), dark);
+    assert.equal(await page.getAttribute('#theme', 'aria-label'), 'Включить тёмную тему');
+    await selected('graphs');
+    assert.equal(state.t, pausedAt);
+    assert.equal(state.paused, true);
+    await click('overview');
+  });
+
   await t.test('Груз, положение и дополнительное смещение центра масс', async () => {
     await preset('Груз 300 г по центру');
     await until(s => near(s.mass, params.mass + 0.3));
@@ -219,6 +236,9 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     });
     await page.reload();
     await page.waitForSelector('#conn.on');
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+    await click('theme');
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
     await click('pause');
     await preset('Груз 300 г по центру');
     await preset('Перелёт к точке (5, 5, 3) м');

@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
     <title>QuadSim · Симулятор квадрокоптера</title>
+    <script>
+      try {
+        if (localStorage.getItem('quadsim.theme') === 'light') document.documentElement.dataset.theme = 'light';
+      } catch {}
+    </script>
   </head>
   <body>
     <header>
@@ -27,6 +32,7 @@
       </div>
       <span id="mock" hidden title="Упрощённая модель. Данные не подходят для экспериментов.">MOCK</span>
       <span id="conn" role="status">Подключение</span>
+      <button id="theme" title="Включить светлую тему" aria-label="Включить светлую тему"></button>
       <button id="export" title="Скачать полёт в CSV" aria-label="Скачать полёт в CSV">
         <i data-lucide="download"></i><span>Скачать CSV</span>
       </button>
@@ -129,6 +135,7 @@
                 <span id="wind-key"><i data-lucide="wind"></i><b id="air">0 м/с</b></span>
               </div>
               <div id="notice" role="status" hidden></div>
+              <div id="capacity" role="status" hidden>Все места заняты. Повторим подключение через 15–20 секунд.</div>
             </div>
           </div>
         </section>
@@ -183,6 +190,7 @@
       <h3>Управление сценой</h3>
       <p>Левая кнопка мыши вращает камеру, правая сдвигает её, колесо меняет масштаб. Двойной щелчок по земле переносит цель. «Свободная» отключает слежение. «За дроном» возвращает камеру к коптеру.</p>
       <p>Жёлтые стрелки показывают тягу, голубая — ветер, фиолетовая точка — центр масс. Красный цвет тяги указывает на неисправный мотор.</p>
+      <p>При касании земли коптер останавливается в положении удара. Симулятор не рассчитывает отскок и скольжение. Если коптер опрокинулся, сохраните нужные данные в CSV и нажмите «Сброс».</p>
       <p>Пробел — пауза · R — сброс · C — камера · G — графики</p>
     </dialog>
     <script type="module" src="/src/main.js"></script>

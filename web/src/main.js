@@ -9,7 +9,7 @@ import './style.css';
 import { createEnvironment } from './environment.js';
 import { createTelemetry } from './telemetry.js';
 import { Charts } from './charts.js';
-import { setQuat, setVec, toPhys, vec } from './coords.js';
+import { setVec, toPhys, vec } from './coords.js';
 import { createDrone } from './drone.js';
 import { Recorder } from './recorder.js';
 import { Socket } from './socket.js';
@@ -25,9 +25,10 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 viewport.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const { sun, ground, scenery } = createEnvironment(scene);
+const { sun, ground, scenery, setTheme } = createEnvironment(scene);
 const SUN_OFFSET = new THREE.Vector3(6, 14, 4);
-scene.add(makeCompass());
+const directions = makeCompass();
+scene.add(directions);
 
 const camera = new THREE.PerspectiveCamera(49, 1, 0.02, 500);
 const home = new THREE.Vector3(0.44, 0.215, 0.89);
@@ -83,14 +84,12 @@ function pushTrail(p) {
 }
 
 const targetMarker = new THREE.Group();
-{
-  const m = new THREE.MeshBasicMaterial({ color: 0x72afff, transparent: true, opacity: 0.85 });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.0013, 8, 128), m);
-  ring.rotation.x = Math.PI / 2;
-  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), m);
-  const yaw = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 0.37, 0x72afff, 0.055, 0.035);
-  targetMarker.add(ring, dot, yaw);
-}
+const targetMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 });
+const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.0013, 8, 128), targetMaterial);
+ring.rotation.x = Math.PI / 2;
+const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), targetMaterial);
+const yaw = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 0.37, 0x72afff, 0.055, 0.035);
+targetMarker.add(ring, dot, yaw);
 const targetPole = makeDashedPole(0x72afff);
 scene.add(targetMarker, targetPole);
 
@@ -113,6 +112,21 @@ const updateTelemetry = createTelemetry(socket, params);
 const compass = document.getElementById('compass');
 let view = 'follow';
 const ui = createUI(socket, params, {
+  onTheme(light) {
+    setTheme(light);
+    charts.updateTheme();
+    const style = getComputedStyle(document.documentElement);
+    const color = key => new THREE.Color(style.getPropertyValue('--' + key).trim());
+    trail.material.color.copy(color('accent'));
+    const goal = color('goal');
+    targetMaterial.color.copy(goal);
+    yaw.setColor(goal);
+    targetPole.material.color.copy(goal);
+    heightPole.material.color.set(light ? 0x4c647a : 0xb7c9d6);
+    windArrow.setColor(color('wind'));
+    drone.setThrustColor(color('lift'));
+    directions.children.forEach(s => s.material.color.set(light ? 0x2d4d69 : 0xffffff));
+  },
   onView: (mode) => {
     view = mode;
     if (view === 'follow') {
@@ -196,8 +210,6 @@ function frame() {
   lastFrame = now;
   if (latest) {
     const s = latest;
-    setVec(drone.group.position, s.pos);
-    setQuat(drone.group.quaternion, s.quat);
     drone.update(s, dt);
 
     setVec(targetMarker.position, s.target.pos);
@@ -205,7 +217,8 @@ function frame() {
     targetMarker.visible = targetPole.visible = s.autopilot;
     setPole(targetPole, targetMarker.position);
 
-    setPole(heightPole, drone.group.position);
+    heightPole.visible = s.pos[2] > 0;
+    if (heightPole.visible) setPole(heightPole, drone.group.position);
 
     const w = vec(s.wind);
     const wl = w.length();

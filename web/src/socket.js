@@ -9,9 +9,10 @@ export class Socket {
   connect() {
     this.ws = new WebSocket(this.url);
     this.ws.onopen = () => this.emit('open');
-    this.ws.onclose = () => {
-      this.emit('close');
-      setTimeout(() => this.connect(), 1000);
+    this.ws.onclose = ({ code }) => {
+      const busy = code === 1013;
+      this.emit('close', { busy });
+      setTimeout(() => this.connect(), busy ? 15000 + Math.random() * 5000 : 1000);
     };
     this.ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);

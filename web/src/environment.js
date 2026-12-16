@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 
 // Кольца рельефа замыкаются по азимуту. Это дальний фон, без коллизий.
-function ridge(radius, height, seed, shade, light) {
+function ridge(radius, height, seed, dark, day) {
   const noise = new ImprovedNoise();
   const segments = 720;
   const rows = 15;
@@ -25,8 +25,7 @@ function ridge(radius, height, seed, shade, light) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  const colors = new Float32Array(points.length);
-  const low = new THREE.Color(shade), high = new THREE.Color(light);
+  const tones = new Float32Array(points.length / 3);
   const color = new THREE.Color();
   const normal = new THREE.Vector3();
   const sun = new THREE.Vector3(0.65, 0.23, -0.72).normalize();
@@ -35,16 +34,26 @@ function ridge(radius, height, seed, shade, light) {
     if (normal.y < 0) normal.negate();
     const lit = THREE.MathUtils.smoothstep(normal.dot(sun), -0.1, 0.75);
     const h = Math.max(0, points[3 * i + 1] / height);
-    color.copy(low).lerp(high, Math.min(1, h * (0.13 + lit * 0.87))).toArray(colors, 3 * i);
+    tones[i] = Math.min(1, h * (0.13 + lit * 0.87));
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+  const colors = new THREE.BufferAttribute(new Float32Array(points.length), 3);
+  geo.setAttribute('color', colors);
+  function paint(light) {
+    const [low, high] = (light ? day : dark).map(hex => new THREE.Color(hex));
+    for (let i = 0; i < tones.length; i++) {
+      color.copy(low).lerp(high, tones[i]).toArray(colors.array, 3 * i);
+    }
+    colors.needsUpdate = true;
+  }
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+  return { mesh, paint };
 }
 
 function createScenery() {
   const scenery = new THREE.Group();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(390, 48, 36), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
+    uniforms: { day: { value: false } },
     vertexShader: `
       varying vec3 vDir;
       void main() {
@@ -52,6 +61,7 @@ function createScenery() {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
       }`,
     fragmentShader: `
+      uniform bool day;
       varying vec3 vDir;
       void main() {
         vec3 dir = normalize(vDir);
@@ -60,30 +70,44 @@ function createScenery() {
         color = mix(color, vec3(.005,.011,.036), smoothstep(.26,.65,h));
         float d = distance(dir, normalize(vec3(-.84,.14,-.55)));
         color += vec3(.58,.24,.065) * .10 / (.1 + d*2.);
+        if (day) {
+          color = mix(vec3(.86,.91,.94), vec3(.24,.56,.91), smoothstep(.02,.48,h));
+          color += vec3(.18,.12,.05) / (1. + d*14.);
+        }
         gl_FragColor = vec4(color,1.);
         #include <colorspace_fragment>
       }`,
   }));
-  scenery.add(sky, ridge(230, 41, 3, 0x526581, 0xd8b4a2),
-    ridge(155, 18, 6, 0x384d68, 0x7286a1), ridge(95, 6, 9, 0x40536c, 0x20324c));
-  return scenery;
+  const mountains = [
+    ridge(230, 41, 3, [0x526581, 0xd8b4a2], [0x849fb9, 0xfffcf4]),
+    ridge(155, 18, 6, [0x384d68, 0x7286a1], [0x648098, 0xb9cfe0]),
+    ridge(95, 6, 9, [0x40536c, 0x20324c], [0xc1d4e0, 0x58768d]),
+  ];
+  scenery.add(sky, ...mountains.map(m => m.mesh));
+  function paint(light) {
+    sky.material.uniforms.day.value = light;
+    mountains.forEach(m => m.paint(light));
+  }
+  return { scenery, paint };
 }
 
-
 // Пятиметровая плитка с метровыми делениями и отметками на пересечениях.
-function gridTexture() {
+function gridTexture(light) {
   const tile = document.createElement('canvas');
   tile.width = tile.height = 1024;
   const ctx = tile.getContext('2d');
-  ctx.fillStyle = '#1a2633';
+  const [base, major, minor, cross] = light
+    ? ['#dfe8ee', '#849fb3', '#b6c8d6', '#7392aa']
+    : ['#1a2633', '#526479', '#394858', '#7b8fa2'];
+  ctx.fillStyle = base;
   ctx.fillRect(0, 0, tile.width, tile.height);
   const cell = tile.width / 5;
   for (let i = 0; i <= 5; i++) {
     const x = i * cell;
-    ctx.fillStyle = i % 5 === 0 ? '#526479' : '#394858';
+    ctx.fillStyle = i % 5 === 0 ? major : minor;
     ctx.fillRect(x - 1, 0, 2, tile.height);
     ctx.fillRect(0, x - 1, tile.width, 2);
-    ctx.fillStyle = '#7b8fa2';
+    ctx.fillStyle = cross;
     for (let j = 0; j <= 5; j++) {
       ctx.fillRect(x - 6, j * cell - 1, 12, 2);
       ctx.fillRect(x - 1, j * cell - 6, 2, 12);
@@ -110,7 +134,7 @@ export function createEnvironment(scene) {
 
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(800, 800),
-    new THREE.MeshBasicMaterial({ map: gridTexture() }),
+    new THREE.MeshBasicMaterial(),
   );
   ground.rotation.x = -Math.PI / 2;
   const shadow = new THREE.Mesh(ground.geometry, new THREE.ShadowMaterial({ opacity: 0.23 }));
@@ -118,7 +142,14 @@ export function createEnvironment(scene) {
   shadow.receiveShadow = true;
   ground.add(shadow);
   scene.add(ground);
-  const scenery = createScenery();
+  const { scenery, paint } = createScenery();
   scene.add(scenery);
-  return { sun, ground, scenery };
+  function setTheme(light) {
+    scene.background.setHex(light ? 0xc1d4e0 : 0x40536c);
+    scene.fog.color.copy(scene.background);
+    ground.material.map?.dispose();
+    ground.material.map = gridTexture(light);
+    paint(light);
+  }
+  return { sun, ground, scenery, setTheme };
 }

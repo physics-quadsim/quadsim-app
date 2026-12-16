@@ -3,8 +3,8 @@ import 'uplot/dist/uPlot.min.css';
 
 const WINDOW = 20;
 const REDRAW_HZ = 15;
-const XYZ = ['#ff8065', '#6ed5b3', '#72afff'];
-const MOTORS = ['#ff8065', '#f6c65a', '#6ed5b3', '#72afff'];
+const XYZ = ['chart-x', 'chart-y', 'goal'];
+const MOTORS = ['chart-x', 'chart-m2', 'chart-y', 'goal'];
 
 const CHARTS = [
   { title: 'Положение, м', labels: ['x', 'y', 'z'], colors: XYZ, get: (s) => s.pos },
@@ -16,20 +16,26 @@ const CHARTS = [
 ];
 
 const ALTITUDE = {
-  labels: ['Высота', 'Задано'], colors: ['#ff8549', '#72afff'],
+  labels: ['Высота', 'Задано'], colors: ['accent', 'goal'],
   get: (s) => [s.pos[2], s.autopilot ? s.target.pos[2] : null],
 };
 
-const AXIS = {
-  stroke: '#adb9c4',
-  grid: { stroke: '#343c46', width: 1 },
-  ticks: { stroke: '#343c46', width: 1 },
-  font: '11px system-ui, sans-serif',
-};
+function palette() {
+  const style = getComputedStyle(document.documentElement);
+  const keys = [...MOTORS, 'accent', 'axis', 'grid'];
+  return Object.fromEntries(keys.map(key => [key, style.getPropertyValue('--' + key).trim()]));
+}
 
 export class Charts {
   constructor(container, history) {
     this.t = [];
+    this.colors = palette();
+    const axis = {
+      stroke: () => this.colors.axis,
+      grid: { stroke: () => this.colors.grid, width: 1 },
+      ticks: { stroke: () => this.colors.grid, width: 1 },
+      font: '11px system-ui, sans-serif',
+    };
     this.plots = [...CHARTS, ALTITUDE].map((spec) => {
       const compact = spec === ALTITUDE;
       const el = compact ? history : document.createElement('div');
@@ -51,14 +57,14 @@ export class Charts {
             x: { time: false, range: (u, min, max) => [Math.max(0, max - WINDOW), Math.max(WINDOW, max)] },
           },
           axes: [
-            { ...AXIS, size: 29 },
-            { ...AXIS, size: compact ? 31 : 44, space: 23 },
+            { ...axis, size: 29 },
+            { ...axis, size: compact ? 31 : 44, space: 23 },
           ],
           series: [
             { label: 't, с', value: (u, v) => (v == null ? '—' : v.toFixed(2)) },
             ...spec.labels.map((label, i) => ({
               label,
-              stroke: spec.colors[i],
+              stroke: () => this.colors[spec.colors[i]],
               width: 1.5,
               dash: compact && i === 1 ? [5, 4] : [],
               value: (u, v) => (v == null ? '—' : v.toFixed(2)),
@@ -76,6 +82,17 @@ export class Charts {
     observer.observe(container);
     observer.observe(history);
     this.resize();
+  }
+
+  updateTheme() {
+    this.colors = palette();
+    for (const { spec, el, plot } of this.plots) {
+      // uPlot задаёт цвет маркеров легенды только при создании графика.
+      el.querySelectorAll('.u-marker').forEach((marker, i) => {
+        if (i > 0) marker.style.borderColor = this.colors[spec.colors[i - 1]];
+      });
+      plot.redraw();
+    }
   }
 
   push(s) {

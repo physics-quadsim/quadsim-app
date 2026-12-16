@@ -12,11 +12,13 @@ export function createTelemetry(socket, params) {
   socket.on('open', () => {
     write('conn', 'На связи');
     $('conn').classList.add('on');
+    $('capacity').hidden = true;
   });
-  socket.on('close', () => {
-    write('conn', 'Нет связи');
+  socket.on('close', ({ busy }) => {
+    $('capacity').hidden = !busy;
+    write('conn', busy ? 'Сервер занят' : 'Нет связи');
     $('conn').classList.remove('on');
-    write('phase', 'Нет связи');
+    write('phase', busy ? 'Ожидание' : 'Нет связи');
     $('phase').classList.add('idle');
   });
   const bars = Array.from({ length: 4 }, (_, i) => {
@@ -26,8 +28,12 @@ export function createTelemetry(socket, params) {
     return bar;
   });
   return (s) => {
-    write('phase', s.paused ? 'Пауза' : s.pos[2] > 0.01 ? 'В полёте' : 'На земле');
-    $('phase').classList.toggle('idle', s.paused);
+    // Вертикальная составляющая оси тяги даёт косинус общего наклона.
+    const [, qx, qy] = s.quat;
+    const tipped = s.pos[2] === 0 && 1 - 2 * (qx * qx + qy * qy) < Math.SQRT1_2;
+    const phase = tipped ? 'Опрокинулся' : s.pos[2] > 0.01 ? 'В полёте' : 'На земле';
+    write('phase', s.paused ? 'Пауза' : phase);
+    $('phase').classList.toggle('idle', s.paused || tipped);
     const ticks = Math.round(s.t * 100);
     const pad = n => String(Math.floor(n)).padStart(2, '0');
     write('timer', `${pad(ticks / 6000)}:${pad(ticks / 100 % 60)},${pad(ticks % 100)}`);
