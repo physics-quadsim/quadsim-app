@@ -228,6 +228,48 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 1280, height: 800 });
   });
+  await t.test('Рисование следом, пауза, остановка, смена цели и сброс', async () => {
+    await click('reset');
+    await until(s => s.autopilot && s.pos[2] > 1 && s.wind[0] === 0);
+    await click('pause');
+    await until(s => s.paused);
+    await click('trail');
+    await click('autopilot');
+    const draw = () => preset('Смайлик Red John');
+    const trailColor = () => page.locator('#path-key i').evaluate(el => getComputedStyle(el).backgroundColor);
+    const orange = await trailColor();
+    const red = 'rgb(211, 11, 24)';
+    await draw();
+    assert.equal(await trailColor(), red);
+    await click('theme');
+    assert.equal(await trailColor(), red);
+    await click('theme');
+    await selected('fit');
+    assert.ok(await page.isChecked('#trail'));
+    await until(s => s.autopilot && s.paused);
+    assert.equal(await page.locator('#drawing-progress').evaluate(el => el.value), 0);
+    await click('pause');
+    await until(s => !s.paused && s.target.pos[2] === 3);
+    await page.waitForFunction(() => document.getElementById('drawing-stage').textContent === 'Контур');
+    await click('pause');
+    await until(s => s.paused);
+    const t = state.t;
+    await click('drawing-stop');
+    assert.equal(await trailColor(), orange);
+    assert.ok(await page.isHidden('#drawing'));
+    assert.equal(state.t, t);
+    await draw();
+    await preset('Висение на 2 м');
+    assert.equal(await trailColor(), orange);
+    await until(s => s.target.pos.join() === '0,0,2');
+    assert.ok(await page.isHidden('#drawing'));
+    await draw();
+    await click('reset');
+    assert.equal(await trailColor(), orange);
+    await until(s => !s.paused && s.autopilot && s.target.pos.join() === '0,0,2');
+    assert.ok(await page.isHidden('#drawing'));
+    assert.ok(await page.isEnabled('#tz'));
+  });
   await t.test('После переподключения восстанавливаются настройки и пауза', async () => {
     let connection;
     await page.routeWebSocket('**/ws', ws => {

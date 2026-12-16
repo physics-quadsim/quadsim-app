@@ -2,6 +2,7 @@ import {
   createIcons, createElement, CircleHelp, Download, ChevronDown, Wind, ArrowUp,
   Maximize, Minimize, Pause, Play, RotateCcw, Eraser, X, Sun, Moon,
 } from 'lucide';
+import { smileRoute } from './smile.js';
 
 const $ = (id) => document.getElementById(id);
 const DEG = Math.PI / 180;
@@ -47,7 +48,10 @@ export function createUI(socket, params, hooks) {
   }
 
   const send = {
-    target: () => socket.send('target', { pos: [c.tx, c.ty, c.tz], yaw: c.tyaw * DEG }),
+    target: () => {
+      leaveDrawing();
+      socket.send('target', { pos: [c.tx, c.ty, c.tz], yaw: c.tyaw * DEG });
+    },
     motors: () => socket.send('set_motors', { thrust: motors.map(i => c['t' + i]) }),
     wind: () => socket.send('wind', { v: [c.wx, c.wy, c.wz], sigma: c.sigma }),
     payload: () => {
@@ -71,7 +75,11 @@ export function createUI(socket, params, hooks) {
     send.autopilot();
     $('gust').disabled = false;
   });
-  socket.on('close', () => $('gust').disabled = true);
+  socket.on('close', () => {
+    $('gust').disabled = true;
+    leaveDrawing();
+    latest = null;
+  });
   $('gust').disabled = true;
   function gust() {
     if ($('gust').disabled) return notify('Для порыва нужна связь с сервером');
@@ -196,7 +204,8 @@ export function createUI(socket, params, hooks) {
     $('autopilot').checked = c.autopilot;
     $('manual').open = !c.autopilot;
     $('manual-hint').hidden = $('manual').hidden = c.autopilot;
-    $('goal-key').hidden = $('setpoint-key').hidden = !c.autopilot;
+    $('goal-key').hidden = !c.autopilot || !!drawing;
+    $('setpoint-key').hidden = !c.autopilot;
     $('pause').firstElementChild.replaceWith(createElement(c.paused ? Play : Pause));
     const action = c.paused ? 'Продолжить' : 'Пауза';
     $('pause').lastElementChild.textContent = action;
@@ -204,6 +213,7 @@ export function createUI(socket, params, hooks) {
   }
   $('autopilot').onchange = () => {
     c.autopilot = $('autopilot').checked;
+    leaveDrawing(true);
     showMode();
     send.autopilot();
     if (!c.autopilot) $('manual').scrollIntoView({ block: 'nearest' });
@@ -218,6 +228,90 @@ export function createUI(socket, params, hooks) {
     showWind();
     showMode();
   }
+
+  let latest = null, drawing = null;
+  function startDrawing() {
+    if (!latest) return notify('Дождитесь подключения к серверу');
+    const [, qx, qy] = latest.quat;
+    if (latest.pos[2] === 0 && 1 - 2 * (qx * qx + qy * qy) < Math.SQRT1_2) {
+      return notify('Перед полётом нажмите «Сброс»');
+    }
+    const route = smileRoute(latest.pos);
+    drawing = { route, start: latest.t, next: 0, done: false };
+    c.tz = route.center[2];
+    c.tyaw = 0;
+    fields.tz();
+    fields.tyaw();
+    c.autopilot = true;
+    send.autopilot();
+    $('trail').checked = true;
+    $('trail').onchange();
+    hooks.onClearTrail();
+    hooks.onDrawing(route.center);
+    setView('fit');
+    $('drawing').hidden = false;
+    $('drawing-stage').textContent = 'Подготовка';
+    $('drawing-progress').value = 0;
+    $('drawing-stop').textContent = 'Остановить';
+    $('target-fields').disabled = true;
+    showMode();
+    if (c.paused) notify('Нажмите «Продолжить» для старта');
+  }
+  function hold(pos) {
+    const [x, y, z] = pos.map(v => +v.toFixed(1));
+    c.tx = Math.max(-20, Math.min(20, x));
+    c.ty = Math.max(-20, Math.min(20, y));
+    c.tz = Math.max(0, Math.min(15, z));
+    c.tyaw = 0;
+    socket.send('target', { pos: [c.tx, c.ty, c.tz], yaw: 0 });
+    refresh();
+  }
+  function leaveDrawing(stop = false) {
+    if (!drawing) return;
+    if (stop && !drawing.done && latest) hold(latest.pos);
+    drawing = null;
+    hooks.onDrawing(null);
+    $('drawing').hidden = true;
+    $('target-fields').disabled = false;
+    showMode();
+  }
+  $('drawing-stop').onclick = () => leaveDrawing(true);
+  // Движение идёт по времени симулятора, включая паузы и медленные кадры.
+  function tick(s) {
+    latest = s;
+    if (!drawing) return true;
+    if (drawing.done) return false;
+    const { route, start } = drawing;
+    const t = s.t - start;
+    if (t < 0 || (t > 1 && s.pos[2] === 0)) {
+      leaveDrawing(true);
+      notify('Полёт прерван. Нажмите «Сброс» для нового старта');
+      return false;
+    }
+    if (s.paused || c.paused) return false;
+    if (t >= route.duration) {
+      drawing.done = true;
+      hold([...route.sample(t).xy, route.center[2]]);
+      $('drawing-progress').value = 1;
+      $('drawing-stage').textContent = 'Готово';
+      $('drawing-stop').textContent = 'Завершить просмотр';
+      $('target-fields').disabled = false;
+      return false;
+    }
+    const { name, draw } = route.sample(t);
+    if ($('drawing-stage').textContent !== name) $('drawing-stage').textContent = name;
+    $('drawing-progress').value = t / route.duration;
+    if (t >= drawing.next) {
+      const pos = route.command(t, s);
+      socket.send('target', { pos, yaw: 0 });
+      c.tx = +pos[0].toFixed(1);
+      c.ty = +pos[1].toFixed(1);
+      fields.tx();
+      fields.ty();
+      drawing.next = t + 0.05;
+    }
+    return draw;
+  }
   const scenarios = [
     ['Висение на 2 м', { tx: 0, ty: 0, tz: 2, tyaw: 0 }, send.target],
     ['Перелёт к точке (5, 5, 3) м', { tx: 5, ty: 5, tz: 3, tyaw: 45 }, send.target],
@@ -227,11 +321,14 @@ export function createUI(socket, params, hooks) {
     ['Груз 300 г со смещением вперёд', { grams: 300, px: 0.08, py: 0, pz: -0.08 }, send.payload],
     ['Мотор 1 ослаб до 60%', { h1: 60 }, () => send.health(1)],
     ['Отказ мотора 3', { h3: 0 }, () => send.health(3)],
+    ['Смайлик Red John', {}, startDrawing],
   ];
   scenarios.forEach(([label], i) => $('scenario').add(new Option(label, i)));
   $('scenario').onchange = () => {
     const [label, values, apply] = scenarios[$('scenario').value];
     $('scenario').value = '';
+    if (apply === startDrawing) return startDrawing();
+    leaveDrawing(true);
     Object.assign(c, values);
     apply();
     refresh();
@@ -265,6 +362,7 @@ export function createUI(socket, params, hooks) {
       send.pause();
     },
     reset() {
+      leaveDrawing();
       Object.assign(c, defaults);
       socket.send('reset');
       hooks.onPayload(0, [0, 0, 0]);
@@ -288,7 +386,10 @@ export function createUI(socket, params, hooks) {
   $('expand').onclick = expand;
   $('graphs').onclick = () => actions.toggleCharts(true);
   $('overview').onclick = () => actions.toggleCharts(false);
-  $('erase').onclick = hooks.onClearTrail;
+  $('erase').onclick = () => {
+    leaveDrawing(true);
+    hooks.onClearTrail();
+  };
   $('export').onclick = hooks.onCSV;
   $('help').onclick = () => $('guide').showModal();
   window.addEventListener('keydown', (e) => {
@@ -302,5 +403,5 @@ export function createUI(socket, params, hooks) {
     }
   });
   refresh();
-  return { setTarget, setView };
+  return { setTarget, setView, tick };
 }

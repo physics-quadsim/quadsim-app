@@ -54,9 +54,16 @@ const lastTrail = new THREE.Vector3();
 const firstTrail = new THREE.Vector3();
 const startLabel = document.getElementById('start-label');
 const targetLabel = document.getElementById('target-label');
+let penDown = false;
+let drawingCenter = null;
+
+function updateTrailColor() {
+  trail.material.color.set(getComputedStyle(viewport).getPropertyValue('--trail').trim());
+}
 
 function clearTrail() {
   trailGeom.instanceCount = 0;
+  penDown = false;
   bounds.makeEmpty();
 }
 clearTrail();
@@ -65,7 +72,7 @@ function pushTrail(p) {
   if (bounds.isEmpty()) {
     firstTrail.copy(p);
     startLabel.textContent = p.length() < 0.02 ? 'Старт' : 'Начало следа';
-  } else {
+  } else if (penDown) {
     if (p.distanceToSquared(lastTrail) < 0.02 ** 2) return;
     if (trailGeom.instanceCount === TRAIL_MAX - 1) {
       segments.array.copyWithin(0, 6);
@@ -81,6 +88,7 @@ function pushTrail(p) {
   }
   bounds.expandByPoint(p);
   lastTrail.copy(p);
+  penDown = true;
 }
 
 const targetMarker = new THREE.Group();
@@ -117,7 +125,7 @@ const ui = createUI(socket, params, {
     charts.updateTheme();
     const style = getComputedStyle(document.documentElement);
     const color = key => new THREE.Color(style.getPropertyValue('--' + key).trim());
-    trail.material.color.copy(color('accent'));
+    updateTrailColor();
     const goal = color('goal');
     targetMaterial.color.copy(goal);
     yaw.setColor(goal);
@@ -135,6 +143,13 @@ const ui = createUI(socket, params, {
     }
   },
   onTrail: (on) => (trail.visible = on),
+  onDrawing(center) {
+    drawingCenter = center ? vec(center) : null;
+    viewport.classList.toggle('red-john', !!center);
+    updateTrailColor();
+    trail.material.linewidth = center ? 5 : 3;
+    penDown = false;
+  },
   onClearTrail: clearTrail,
   onCSV: () => recorder.download(),
   onPayload: drone.setPayload,
@@ -159,7 +174,9 @@ socket.on('state', (s) => {
     recorder.clear();
   }
   latest = s;
-  if (trail.visible) pushTrail(setVec(sample, s.pos));
+  const draw = ui.tick(s);
+  if (draw && (trail.visible || drawingCenter)) pushTrail(setVec(sample, s.pos));
+  else penDown = false;
   updateTelemetry(s);
   charts.push(s);
   recorder.push(s);
@@ -185,6 +202,14 @@ function trackFlight() {
     tmp.subVectors(drone.group.position, controls.target);
     controls.target.add(tmp);
     camera.position.add(tmp);
+  } else if (view === 'fit' && drawingCenter) {
+    // Вид сверху с севером вверху. Оставляем место под кнопками и над легендой.
+    const height = viewport.clientHeight;
+    const scale = Math.max(0.55, 1 - 110 / Math.max(1, height));
+    const distance = Math.max(4.3 / scale, 4.65 / camera.aspect) / Math.tan(camera.fov * Math.PI / 360);
+    controls.target.copy(drawingCenter);
+    controls.target.z += 0.42;
+    camera.position.copy(controls.target).add(tmp.set(0, distance, 0.001));
   } else if (view === 'fit') {
     framing.copy(bounds).expandByPoint(drone.group.position);
     if (targetMarker.visible) framing.expandByPoint(targetMarker.position);
@@ -214,7 +239,7 @@ function frame() {
 
     setVec(targetMarker.position, s.target.pos);
     targetMarker.rotation.y = s.target.yaw;
-    targetMarker.visible = targetPole.visible = s.autopilot;
+    targetMarker.visible = targetPole.visible = s.autopilot && !drawingCenter;
     setPole(targetPole, targetMarker.position);
 
     heightPole.visible = s.pos[2] > 0;
@@ -238,7 +263,7 @@ function frame() {
   // При сносе цель может оказаться прямо перед камерой и перекрыть коптер.
   const depth = -tmp.copy(targetMarker.position).applyMatrix4(camera.matrixWorldInverse).z;
   targetMarker.scale.setScalar(THREE.MathUtils.smoothstep(depth, 0, 1));
-  placeLabel(startLabel, firstTrail, view === 'fit' && trail.visible && trailGeom.instanceCount > 0);
+  placeLabel(startLabel, firstTrail, view === 'fit' && !drawingCenter && trail.visible && trailGeom.instanceCount > 0);
   placeLabel(targetLabel, targetMarker.position, view === 'fit' && targetMarker.visible);
   compass.style.setProperty('--north', controls.getAzimuthalAngle() + 'rad');
   compass.style.transform = 'rotate(var(--north))';
