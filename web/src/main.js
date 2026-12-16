@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+
 import './style.css';
+import { createEnvironment } from './environment.js';
+import { createTelemetry } from './telemetry.js';
 import { Charts } from './charts.js';
 import { setQuat, setVec, toPhys, vec } from './coords.js';
 import { createDrone } from './drone.js';
@@ -13,189 +19,176 @@ const params = await fetch('/api/params').then((r) => r.json());
 
 const viewport = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 viewport.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xbcd3e6);
-scene.fog = new THREE.Fog(0xbcd3e6, 40, 120);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x556644, 2.0));
-
-const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 40 });
-sun.shadow.bias = -0.0005;
+const { sun, ground, scenery } = createEnvironment(scene);
 const SUN_OFFSET = new THREE.Vector3(6, 14, 4);
-scene.add(sun, sun.target);
-
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(400, 400),
-  new THREE.MeshStandardMaterial({ color: 0x7a9b6a, roughness: 1 }),
-);
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
-const grid = new THREE.GridHelper(40, 40, 0x4a6040, 0x5f7a52);
-grid.position.y = 0.002;
-scene.add(grid);
 scene.add(makeCompass());
 
-const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 500);
-camera.position.set(-1.8, 1.3, 2.0);
+const camera = new THREE.PerspectiveCamera(49, 1, 0.02, 500);
+const home = new THREE.Vector3(0.44, 0.215, 0.89);
+camera.position.copy(home);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 0.1, 0);
+controls.minDistance = 0.34;
+controls.maxDistance = 110;
+controls.maxPolarAngle = Math.PI / 2 - 0.01;
 controls.enableDamping = true;
 
 const drone = createDrone(params);
 scene.add(drone.group);
 
 const TRAIL_MAX = 6000;
-const trailPos = new Float32Array(TRAIL_MAX * 3);
-const trailGeom = new THREE.BufferGeometry();
-trailGeom.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
-trailGeom.setDrawRange(0, 0);
-const trail = new THREE.Line(trailGeom, new THREE.LineBasicMaterial({ color: 0xff7a1a }));
+const trailGeom = new LineGeometry();
+trailGeom.setPositions(new Float32Array(TRAIL_MAX * 3));
+const segments = trailGeom.attributes.instanceStart.data;
+const trail = new Line2(trailGeom, new LineMaterial({ color: 0xff8549, linewidth: 3 }));
 trail.frustumCulled = false;
 scene.add(trail);
-let trailN = 0;
-const lastTrail = new THREE.Vector3(Infinity, 0, 0);
-
-function pushTrail(p) {
-  if (p.distanceToSquared(lastTrail) < 0.02 * 0.02) return;
-  lastTrail.copy(p);
-  if (trailN === TRAIL_MAX) {
-    trailPos.copyWithin(0, 3);
-    trailN--;
-  }
-  trailPos.set([p.x, p.y, p.z], trailN * 3);
-  trailN++;
-  trailGeom.setDrawRange(0, trailN);
-  trailGeom.attributes.position.needsUpdate = true;
-}
+const bounds = new THREE.Box3();
+const lastTrail = new THREE.Vector3();
+const firstTrail = new THREE.Vector3();
+const startLabel = document.getElementById('start-label');
+const targetLabel = document.getElementById('target-label');
 
 function clearTrail() {
-  trailN = 0;
-  lastTrail.set(Infinity, 0, 0);
-  trailGeom.setDrawRange(0, 0);
+  trailGeom.instanceCount = 0;
+  bounds.makeEmpty();
+}
+clearTrail();
+
+function pushTrail(p) {
+  if (bounds.isEmpty()) {
+    firstTrail.copy(p);
+    startLabel.textContent = p.length() < 0.02 ? 'Старт' : 'Начало следа';
+  } else {
+    if (p.distanceToSquared(lastTrail) < 0.02 ** 2) return;
+    if (trailGeom.instanceCount === TRAIL_MAX - 1) {
+      segments.array.copyWithin(0, 6);
+      trailGeom.instanceCount--;
+      bounds.setFromArray(segments.array);
+      firstTrail.fromArray(segments.array);
+      startLabel.textContent = 'Начало следа';
+    }
+    const offset = trailGeom.instanceCount++ * 6;
+    lastTrail.toArray(segments.array, offset);
+    p.toArray(segments.array, offset + 3);
+    segments.needsUpdate = true;
+  }
+  bounds.expandByPoint(p);
+  lastTrail.copy(p);
 }
 
 const targetMarker = new THREE.Group();
 {
-  const m = new THREE.MeshBasicMaterial({ color: 0x00b3ff, transparent: true, opacity: 0.85 });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.012, 8, 48), m);
+  const m = new THREE.MeshBasicMaterial({ color: 0x72afff, transparent: true, opacity: 0.85 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.0013, 8, 128), m);
   ring.rotation.x = Math.PI / 2;
-  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), m);
-  const yaw = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 0.4, 0x00b3ff, 0.08, 0.05);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), m);
+  const yaw = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 0.37, 0x72afff, 0.055, 0.035);
   targetMarker.add(ring, dot, yaw);
 }
-const targetPole = makeDashedPole(0x00b3ff);
+const targetPole = makeDashedPole(0x72afff);
 scene.add(targetMarker, targetPole);
 
-const heightPole = makeDashedPole(0x333333);
+const heightPole = makeDashedPole(0xb7c9d6);
 scene.add(heightPole);
-const windArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0x2f6bff, 0.15, 0.08);
+const windArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0x62d9ef, 0.15, 0.08);
+const windShaft = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.003, 0.003, 1, 12).translate(0, 0.5, 0),
+  windArrow.cone.material,
+);
+windArrow.line.visible = false;
+windArrow.add(windShaft);
 scene.add(windArrow);
 
 const socket = new Socket('/ws');
-const charts = new Charts(document.getElementById('charts'));
+const charts = new Charts(document.getElementById('charts'), document.getElementById('history-plot'));
 const recorder = new Recorder();
 
-let follow = true;
+const updateTelemetry = createTelemetry(socket, params);
+const compass = document.getElementById('compass');
+let view = 'follow';
 const ui = createUI(socket, params, {
-  onFollow: (on) => (follow = on),
+  onView: (mode) => {
+    view = mode;
+    if (view === 'follow') {
+      controls.target.copy(drone.group.position);
+      camera.position.copy(home).add(controls.target);
+    }
+  },
   onTrail: (on) => (trail.visible = on),
   onClearTrail: clearTrail,
-  onCharts: (on) => document.body.classList.toggle('no-charts', !on),
   onCSV: () => recorder.download(),
-  onPayload: (mass, position) => drone.setPayload(mass, position),
+  onPayload: drone.setPayload,
   onReset: () => {
     clearTrail();
     charts.clear();
     recorder.clear();
   },
 });
-
-const conn = document.getElementById('conn');
-socket.on('open', () => {
-  conn.textContent = 'online';
-  conn.className = 'conn on';
+controls.addEventListener('start', () => {
+  if (view === 'fit') ui.setView('free');
 });
-socket.on('close', () => {
-  conn.textContent = 'нет связи';
-  conn.className = 'conn off';
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.button === 2) ui.setView('free');
 });
-if (params.mock) document.getElementById('mock').hidden = false;
 
 let latest = null;
-let prevT = -1;
+const sample = new THREE.Vector3();
 socket.on('state', (s) => {
-  if (s.t < prevT) {
+  if (latest && s.t < latest.t) {
     clearTrail();
     recorder.clear();
   }
-  prevT = s.t;
   latest = s;
-  ui.sync(s);
+  if (trail.visible) pushTrail(setVec(sample, s.pos));
+  updateTelemetry(s);
   charts.push(s);
   recorder.push(s);
 });
-
-const hud = document.getElementById('hud-body');
-const f = (v, n = 2) => (Math.abs(v) < 0.5 * 10 ** -n ? 0 : v).toFixed(n);
-const norm = (a) => Math.hypot(...a);
-const compass = (v) => {
-  if (Math.hypot(v[0], v[1]) < 0.05) return '';
-  const names = ['В', 'СВ', 'С', 'СЗ', 'З', 'ЮЗ', 'Ю', 'ЮВ'];
-  return '→ ' + names[Math.round(Math.atan2(v[1], v[0]) / (Math.PI / 4) + 8) % 8];
-};
-function updateHud(s) {
-  const bars = s.thrust
-    .map((t, i) => {
-      const h = s.health[i];
-      const pct = Math.min(100, (t / params.max_thrust) * 100);
-      return `<div class="bar ${h < 1 ? 'bad' : ''}" title="мотор ${i + 1}: ${f(t)} Н, исправность ${f(h * 100, 0)}%">
-        <i style="height:${pct}%"></i><b>${i + 1}</b></div>`;
-    })
-    .join('');
-  hud.innerHTML = `
-    <div><span>время</span><span>${f(s.t)} с${s.paused ? ' <em>пауза</em>' : ''}</span></div>
-    <div><span>режим</span><span>${s.autopilot ? 'автопилот' : 'ручной'}</span></div>
-    <div><span>высота</span><span>${f(s.pos[2])} м</span></div>
-    <div><span>x, y</span><span>${f(s.pos[0])}, ${f(s.pos[1])} м</span></div>
-    <div><span>скорость</span><span>${f(norm(s.vel))} м/с</span></div>
-    <div><span>крен / тангаж</span><span>${f(s.euler[0], 1)}° / ${f(s.euler[1], 1)}°</span></div>
-    <div><span>рыскание</span><span>${f(s.euler[2], 1)}°</span></div>
-    <div><span>ветер</span><span>${f(norm(s.wind), 1)} м/с ${compass(s.wind)}</span></div>
-    <div><span>масса</span><span>${f(s.mass, 3)} кг</span></div>
-    <div class="bars">${bars}</div>`;
-}
 
 const raycaster = new THREE.Raycaster();
 renderer.domElement.addEventListener('dblclick', (e) => {
   const r = renderer.domElement.getBoundingClientRect();
   const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hit = raycaster.intersectObject(ground)[0];
+  const hit = raycaster.intersectObject(ground, false)[0];
   if (hit) {
     const [x, y] = toPhys(hit.point);
     ui.setTarget(x, y);
   }
 });
 
-window.addEventListener('keydown', (e) => {
-  if (e.target.closest?.('.lil-gui') || e.metaKey || e.ctrlKey) return;
-  const act = { Space: 'togglePause', KeyR: 'reset', KeyC: 'toggleFollow', KeyG: 'toggleCharts' }[e.code];
-  if (act) {
-    e.preventDefault();
-    ui.actions[act]();
-  }
-});
-
 const tmp = new THREE.Vector3();
-const prevDrone = new THREE.Vector3();
+const framing = new THREE.Box3();
+const direction = new THREE.Vector3(0.35, 0.6, 1).normalize();
+function trackFlight() {
+  if (view === 'follow') {
+    tmp.subVectors(drone.group.position, controls.target);
+    controls.target.add(tmp);
+    camera.position.add(tmp);
+  } else if (view === 'fit') {
+    framing.copy(bounds).expandByPoint(drone.group.position);
+    if (targetMarker.visible) framing.expandByPoint(targetMarker.position);
+    framing.getCenter(controls.target);
+    const radius = framing.getSize(tmp).length() / 2 + 0.35;
+    const halfAngle = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(camera.aspect, 1));
+    camera.position.copy(controls.target).addScaledVector(direction, radius / Math.sin(halfAngle));
+  }
+}
+
+function placeLabel(label, point, visible) {
+  label.hidden = !visible;
+  if (!visible) return;
+  tmp.copy(point).project(camera);
+  label.style.left = (1 + tmp.x) * 50 + '%';
+  label.style.top = (1 - tmp.y) * 50 + '%';
+}
+
 let lastFrame = performance.now();
 function frame() {
   const now = performance.now();
@@ -203,11 +196,9 @@ function frame() {
   lastFrame = now;
   if (latest) {
     const s = latest;
-    prevDrone.copy(drone.group.position);
     setVec(drone.group.position, s.pos);
     setQuat(drone.group.quaternion, s.quat);
     drone.update(s, dt);
-    if (trail.visible) pushTrail(drone.group.position);
 
     setVec(targetMarker.position, s.target.pos);
     targetMarker.rotation.y = s.target.yaw;
@@ -220,23 +211,25 @@ function frame() {
     const wl = w.length();
     windArrow.visible = wl > 0.05;
     if (windArrow.visible) {
-      windArrow.position.copy(drone.group.position).add(tmp.set(0, 0.6, 0)).addScaledVector(w, -0.5 * Math.min(0.12 * wl, 1.5) / wl);
+      windArrow.position.copy(drone.group.position).add(tmp.set(0, 0.335, 0)).addScaledVector(w, -0.5 * Math.min(0.09 * wl, 0.95) / wl);
       windArrow.setDirection(w.clone().divideScalar(wl));
-      windArrow.setLength(Math.min(0.12 * wl, 1.5) + 0.15, 0.15, 0.08);
+      windArrow.setLength(Math.min(0.09 * wl, 0.95) + 0.1, 0.08, 0.045);
+      windShaft.scale.y = windArrow.line.scale.y;
     }
 
-    if (follow) {
-      tmp.subVectors(drone.group.position, controls.target);
-      controls.target.add(tmp);
-      camera.position.add(tmp);
-    }
-
+    trackFlight();
     sun.target.position.copy(drone.group.position);
     sun.position.copy(drone.group.position).add(SUN_OFFSET);
-
-    updateHud(s);
   }
   controls.update();
+  // При сносе цель может оказаться прямо перед камерой и перекрыть коптер.
+  const depth = -tmp.copy(targetMarker.position).applyMatrix4(camera.matrixWorldInverse).z;
+  targetMarker.scale.setScalar(THREE.MathUtils.smoothstep(depth, 0, 1));
+  placeLabel(startLabel, firstTrail, view === 'fit' && trail.visible && trailGeom.instanceCount > 0);
+  placeLabel(targetLabel, targetMarker.position, view === 'fit' && targetMarker.visible);
+  compass.style.setProperty('--north', controls.getAzimuthalAngle() + 'rad');
+  compass.style.transform = 'rotate(var(--north))';
+  scenery.position.set(camera.position.x, 0, camera.position.z);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
@@ -274,7 +267,7 @@ function makeCompass() {
     c.width = 256;
     c.height = 96;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = 'rgba(30,40,30,0.75)';
+    ctx.fillStyle = 'rgba(240,249,255,0.9)';
     ctx.font = 'bold 64px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

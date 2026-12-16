@@ -3,8 +3,8 @@ import 'uplot/dist/uPlot.min.css';
 
 const WINDOW = 20;
 const REDRAW_HZ = 15;
-const XYZ = ['#ff6b6b', '#3ccf8e', '#4da3ff'];
-const MOTORS = ['#ff6b6b', '#ffc53d', '#3ccf8e', '#4da3ff'];
+const XYZ = ['#ff8065', '#6ed5b3', '#72afff'];
+const MOTORS = ['#ff8065', '#f6c65a', '#6ed5b3', '#72afff'];
 
 const CHARTS = [
   { title: 'Положение, м', labels: ['x', 'y', 'z'], colors: XYZ, get: (s) => s.pos },
@@ -15,21 +15,28 @@ const CHARTS = [
   { title: 'Момент (тело), Н·м', labels: ['Mx', 'My', 'Mz'], colors: XYZ, get: (s) => s.torque },
 ];
 
+const ALTITUDE = {
+  labels: ['Высота', 'Задано'], colors: ['#ff8549', '#72afff'],
+  get: (s) => [s.pos[2], s.autopilot ? s.target.pos[2] : null],
+};
+
 const AXIS = {
-  stroke: '#8b95a3',
-  grid: { stroke: '#222a33', width: 1 },
-  ticks: { stroke: '#222a33', width: 1 },
+  stroke: '#adb9c4',
+  grid: { stroke: '#343c46', width: 1 },
+  ticks: { stroke: '#343c46', width: 1 },
   font: '11px system-ui, sans-serif',
 };
 
 export class Charts {
-  constructor(container) {
-    this.container = container;
+  constructor(container, history) {
     this.t = [];
-    this.plots = CHARTS.map((spec) => {
-      const el = document.createElement('div');
-      el.className = 'chart';
-      container.appendChild(el);
+    this.plots = [...CHARTS, ALTITUDE].map((spec) => {
+      const compact = spec === ALTITUDE;
+      const el = compact ? history : document.createElement('div');
+      if (!compact) {
+        el.className = 'chart';
+        container.appendChild(el);
+      }
       const data = [this.t, ...spec.labels.map(() => [])];
       const plot = new uPlot(
         {
@@ -38,17 +45,22 @@ export class Charts {
           height: 150,
           pxAlign: false,
           cursor: { drag: { x: false, y: false } },
-          legend: { live: true },
+          legend: { show: !compact, live: true },
           scales: {
+            y: compact ? { range: (u, min, max) => [Math.min(0, Math.floor(min)), Math.max(1, Math.ceil(max * 1.05))] } : {},
             x: { time: false, range: (u, min, max) => [Math.max(0, max - WINDOW), Math.max(WINDOW, max)] },
           },
-          axes: [{ ...AXIS, size: 28 }, { ...AXIS, size: 44 }],
+          axes: [
+            { ...AXIS, size: 29 },
+            { ...AXIS, size: compact ? 31 : 44, space: 23 },
+          ],
           series: [
             { label: 't, с', value: (u, v) => (v == null ? '—' : v.toFixed(2)) },
             ...spec.labels.map((label, i) => ({
               label,
               stroke: spec.colors[i],
               width: 1.5,
+              dash: compact && i === 1 ? [5, 4] : [],
               value: (u, v) => (v == null ? '—' : v.toFixed(2)),
             })),
           ],
@@ -59,9 +71,10 @@ export class Charts {
       return { spec, el, plot, data };
     });
 
-    this.dirty = false;
     this.timer = setInterval(() => this.redraw(), 1000 / REDRAW_HZ);
-    new ResizeObserver(() => this.resize()).observe(container);
+    const observer = new ResizeObserver(() => this.resize());
+    observer.observe(container);
+    observer.observe(history);
     this.resize();
   }
 
@@ -71,6 +84,7 @@ export class Charts {
     if (t.length && s.t === t[t.length - 1]) return;
     t.push(s.t);
     for (const p of this.plots) {
+      p.dirty = true;
       const v = p.spec.get(s);
       for (let i = 0; i < v.length; i++) p.data[i + 1].push(v[i]);
     }
@@ -80,30 +94,31 @@ export class Charts {
       t.splice(0, cut);
       for (const p of this.plots) for (let i = 1; i < p.data.length; i++) p.data[i].splice(0, cut);
     }
-    this.dirty = true;
   }
 
   clear() {
     this.t.length = 0;
-    for (const p of this.plots) for (let i = 1; i < p.data.length; i++) p.data[i].length = 0;
-    this.dirty = true;
+    for (const p of this.plots) {
+      for (let i = 1; i < p.data.length; i++) p.data[i].length = 0;
+      p.dirty = true;
+    }
   }
 
   redraw() {
-    if (!this.dirty || this.container.offsetParent === null) return;
-    this.dirty = false;
     const last = this.t.length - 1;
     for (const p of this.plots) {
+      if (!p.dirty || p.el.offsetParent === null) continue;
+      p.dirty = false;
       p.plot.setData(p.data);
 
-      if (last >= 0 && p.plot.cursor.left < 0) p.plot.setLegend({ idx: last });
+      if (p.spec !== ALTITUDE && last >= 0 && p.plot.cursor.left < 0) p.plot.setLegend({ idx: last });
     }
   }
 
   resize() {
     for (const p of this.plots) {
       const { clientWidth: w, clientHeight: h } = p.el;
-      if (w > 0 && h > 0) p.plot.setSize({ width: w, height: Math.max(60, h - 46) });
+      if (w > 0 && h > 0) p.plot.setSize({ width: w, height: p.spec === ALTITUDE ? h : Math.max(60, h - 70) });
     }
   }
 }

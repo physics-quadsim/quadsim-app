@@ -4,19 +4,187 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
-    <title>Квадрокоптер — симулятор</title>
+    <title>QuadSim · Симулятор квадрокоптера</title>
   </head>
   <body>
-    <div id="viewport"></div>
-    <div id="hud">
-      <div class="hud-title">
-        Квадрокоптер <span id="conn" class="conn off">нет связи</span>
-        <span id="mock" class="conn mock" hidden title="quadsim-core ещё заглушка: состояние считает server/quadsim_server/mock.py">MOCK</span>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M7 7L25 25M7 25L25 7" stroke="currentColor" stroke-width="4"/>
+          <g fill="currentColor">
+            <circle cx="7" cy="7" r="6"/><circle cx="25" cy="7" r="6"/>
+            <circle cx="7" cy="25" r="6"/><circle cx="25" cy="25" r="6"/>
+          </g>
+          <path d="M7 7h.1M7 25h.1M25 25h.1M25 7h.1" stroke="#171a1f" stroke-width="5" stroke-linecap="round"/>
+        </svg>QuadSim
       </div>
-      <div id="hud-body"></div>
-    </div>
-    <div id="hint">ЛКМ — вращать · ПКМ — сдвиг · колесо — зум · двойной клик по земле — цель · Space R C G</div>
-    <div id="charts"></div>
+      <div class="toolbar">
+        <button id="pause" title="Пауза или продолжение (пробел)"><i data-lucide="pause"></i><span>Пауза</span></button>
+        <button id="reset" title="Сбросить полёт, запись и настройки (R)" aria-label="Сбросить полёт"><i data-lucide="rotate-ccw"></i><span>Сброс</span></button>
+        <time id="timer">00:00,00</time>
+        <span id="phase">Ожидание</span>
+        <span id="mode"></span>
+      </div>
+      <span id="mock" hidden title="Упрощённая модель. Данные не подходят для экспериментов.">MOCK</span>
+      <span id="conn" role="status">Подключение</span>
+      <button id="export" title="Скачать полёт в CSV" aria-label="Скачать полёт в CSV">
+        <i data-lucide="download"></i><span>Скачать CSV</span>
+      </button>
+      <button id="help" title="Как это работает" aria-label="Как это работает">
+        <i data-lucide="circle-help"></i><span>Справка</span>
+      </button>
+    </header>
+    <main>
+      <aside class="panel" aria-label="Настройки симуляции">
+        <div class="intro">
+          <h1>Условия полёта</h1>
+          <label class="select-box presets">
+            <select id="scenario" aria-label="Выбрать сценарий">
+              <option value="" disabled selected>Выбрать сценарий</option>
+            </select>
+            <i data-lucide="chevron-down"></i>
+          </label>
+        </div>
+        <section class="payload">
+          <h2>Груз</h2>
+          <div id="mass"></div>
+          <details>
+            <summary>Положение груза</summary>
+            <div id="position"></div>
+          </details>
+        </section>
+        <section class="wind">
+          <h2>Ветер</h2>
+          <div id="wind-speed"></div>
+          <label class="row">Направление
+            <span class="select-box direction">
+              <i data-lucide="arrow-up" id="wind-direction"></i>
+              <select id="direction" aria-label="Куда дует ветер"></select>
+              <i data-lucide="chevron-down"></i>
+            </span>
+          </label>
+          <details>
+            <summary>Порывы и турбулентность</summary>
+            <div id="wind-extra"></div>
+            <details>
+              <summary>Компоненты ветра по осям</summary>
+              <p>Скорость и направление выше задают горизонтальный ветер. Вертикальный поток задаётся отдельно по оси Z.</p>
+              <div id="axes"></div>
+            </details>
+            <h3>Разовый порыв «1 − cos»</h3>
+            <div id="gust-fields"></div>
+            <button id="gust"><i data-lucide="wind"></i>Создать порыв</button>
+          </details>
+        </section>
+        <section class="target">
+          <div class="row">
+            <h2>Цель</h2>
+            <label class="toggle"><input id="autopilot" type="checkbox" checked />Автопилот</label>
+          </div>
+          <fieldset id="target-fields">
+            <div id="altitude"></div>
+            <details>
+              <summary>Координаты и курс</summary>
+              <p>Дважды нажмите на землю в 3D-сцене, чтобы задать точку полёта.</p>
+              <div id="coordinates"></div>
+            </details>
+          </fieldset>
+          <p id="manual-hint" hidden>Коптер полетит к заданной точке после включения автопилота.</p>
+        </section>
+        <section class="advanced">
+          <details id="manual" hidden>
+            <summary>Ручная тяга</summary>
+            <div id="thrust"></div>
+            <button id="hover">Тяга зависания без груза</button>
+          </details>
+          <details>
+            <summary>Смещение центра масс</summary>
+            <div id="com"></div>
+          </details>
+          <details>
+            <summary>Исправность моторов</summary>
+            <div id="health"></div>
+            <button id="repair">Восстановить все моторы</button>
+          </details>
+        </section>
+      </aside>
+
+      <div class="workspace">
+        <section id="flight" class="panel" aria-label="Полёт">
+          <div id="viewport" aria-label="Интерактивная 3D-сцена полёта">
+            <div id="start-label" class="marker" hidden>Старт</div>
+            <div id="target-label" class="marker" hidden>Цель</div>
+            <div class="overlay">
+              <div class="views">
+                <button id="follow" title="Камера за дроном (C)" aria-pressed="true">За дроном</button>
+                <button id="free" title="Свободная камера" aria-pressed="false">Свободная</button>
+                <button id="fit" title="Показать весь путь и цель" aria-pressed="false">Весь путь</button>
+              </div>
+              <button id="expand" title="Развернуть сцену" aria-label="Развернуть сцену" aria-pressed="false"><i data-lucide="maximize"></i></button>
+              <div id="compass" aria-label="Компас"><b>С</b><span>В</span><span>Ю</span><span>З</span><i></i></div>
+              <div class="legend">
+                <span id="path-key"><i></i>Траектория</span>
+                <span id="goal-key"><i></i>Цель</span>
+                <span class="lift"><i data-lucide="arrow-up"></i>Тяга</span>
+                <span id="wind-key"><i data-lucide="wind"></i><b id="air">0 м/с</b></span>
+              </div>
+              <div id="notice" role="status" hidden></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="instruments" aria-label="Данные полёта">
+          <div class="instrument-header">
+            <button id="overview" aria-pressed="true" aria-controls="readings">Телеметрия</button>
+            <button id="graphs" aria-pressed="false" aria-controls="charts" title="Переключить графики (G)">Графики</button>
+            <label class="toggle"><input id="trail" type="checkbox" checked />След</label>
+            <button id="erase" aria-label="Стереть траекторию" title="Стереть траекторию"><i data-lucide="eraser"></i>Стереть</button>
+          </div>
+          <div id="readings">
+            <section class="history">
+              <div class="row"><h3>Высота, м</h3><span id="setpoint-key">Задано</span><span>20 с</span></div>
+              <div id="history-plot"></div>
+            </section>
+            <dl class="metrics">
+              <dt>Высота</dt><dd><b id="height">—</b> м</dd>
+              <dt>Скорость</dt><dd><b id="velocity">—</b> м/с</dd>
+              <dt>До цели</dt><dd><b id="distance">—</b> м</dd>
+              <dt>Масса</dt><dd><b id="weight">—</b> кг</dd>
+            </dl>
+            <dl class="attitude">
+              <dt>Крен</dt><dd id="roll">—</dd>
+              <dt>Тангаж</dt><dd id="pitch">—</dd>
+              <dt>Рыскание</dt><dd id="yaw">—</dd>
+            </dl>
+            <section class="motors">
+              <h3>Тяга моторов, Н</h3><div id="bars"></div>
+            </section>
+          </div>
+          <div id="charts" hidden></div>
+        </section>
+        <footer>
+          <span>X <b id="x">—</b></span><span>Y <b id="y">—</b></span>
+          <span class="hint">Двойной щелчок по сетке задаёт цель</span>
+          <span>Шаг сетки 1 м</span>
+        </footer>
+      </div>
+    </main>
+    <dialog id="guide" aria-labelledby="guide-title">
+      <form method="dialog"><button aria-label="Закрыть"><i data-lucide="x"></i></button></form>
+      <h2 id="guide-title">Что показывает QuadSim?</h2>
+      <p>Коптер взлетает и пытается удержать высоту 2 м. Симулятор рассчитывает движение в реальном времени. Оранжевая линия показывает уже пройденный путь, синее кольцо — цель автопилота.</p>
+      <h3>Попробуйте полёт с грузом</h3>
+      <ol>
+        <li>Дождитесь зависания. Запомните тягу моторов и добавьте 300 г в разделе «Груз». Следите за высотой и тягой.</li>
+        <li>В разделе «Ветер» задайте 5 м/с и выберите, куда дует ветер. Посмотрите, как изменятся наклон и расстояние до цели.</li>
+        <li>Выберите сценарий «Перелёт» и нажмите «Весь путь». Графики показывают последние 20 секунд. Сохраните CSV до сброса.</li>
+      </ol>
+      <p>Настройки и сценарии можно сочетать. Чтобы изменить несколько условий одновременно, нажмите «Пауза», задайте их и нажмите «Продолжить». Сброс очищает запись и возвращает исходные условия.</p>
+      <h3>Управление сценой</h3>
+      <p>Левая кнопка мыши вращает камеру, правая сдвигает её, колесо меняет масштаб. Двойной щелчок по земле переносит цель. «Свободная» отключает слежение. «За дроном» возвращает камеру к коптеру.</p>
+      <p>Жёлтые стрелки показывают тягу, голубая — ветер, фиолетовая точка — центр масс. Красный цвет тяги указывает на неисправный мотор.</p>
+      <p>Пробел — пауза · R — сброс · C — камера · G — графики</p>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

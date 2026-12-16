@@ -1,170 +1,291 @@
-import GUI from 'lil-gui';
+import {
+  createIcons, createElement, CircleHelp, Download, ChevronDown, Wind, ArrowUp,
+  Maximize, Minimize, Pause, Play, RotateCcw, Eraser, X,
+} from 'lucide';
 
+const $ = (id) => document.getElementById(id);
 const DEG = Math.PI / 180;
+const motors = [1, 2, 3, 4];
+const directions = ['На восток', 'На северо-восток', 'На север', 'На северо-запад',
+  'На запад', 'На юго-запад', 'На юг', 'На юго-восток'];
 
-export function createUI(socket, params, hooks = {}) {
+export function createUI(socket, params, hooks) {
+  createIcons({ icons: { CircleHelp, Download, ChevronDown, Wind, ArrowUp, Maximize, Pause, RotateCcw, Eraser, X } });
   const hover = +params.hover_thrust.toFixed(3);
   const defaults = {
-    autopilot: true,
-    paused: false,
-    follow: true,
-    trail: true,
-    charts: true,
+    autopilot: true, paused: false,
     tx: 0, ty: 0, tz: 2, tyaw: 0,
     t1: hover, t2: hover, t3: hover, t4: hover, tall: hover,
-    wx: 0, wy: 0, wz: 0, sigma: 0,
+    wx: 0, wy: 0, wz: 0, sigma: 0, angle: 0, speed: 0,
     gx: 0, gy: 6, gz: 0, gdur: 1.5,
-    pm: 0, px: 0, py: 0, pz: -0.05,
+    grams: 0, px: 0, py: 0, pz: -0.05,
     cx: 0, cy: 0, cz: 0,
-    h1: 1, h2: 1, h3: 1, h4: 1,
+    h1: 100, h2: 100, h3: 100, h4: 100,
   };
   const c = { ...defaults };
-  const gui = new GUI({ title: params.mock ? 'Управление · MOCK' : 'Управление' });
+  let noticeTimeout;
+  function notify(message) {
+    $('notice').textContent = message;
+    $('notice').hidden = false;
+    clearTimeout(noticeTimeout);
+    noticeTimeout = setTimeout(() => $('notice').hidden = true, 2800);
+  }
 
   const send = {
     target: () => socket.send('target', { pos: [c.tx, c.ty, c.tz], yaw: c.tyaw * DEG }),
-    motors: () => socket.send('set_motors', { thrust: [c.t1, c.t2, c.t3, c.t4] }),
+    motors: () => socket.send('set_motors', { thrust: motors.map(i => c['t' + i]) }),
     wind: () => socket.send('wind', { v: [c.wx, c.wy, c.wz], sigma: c.sigma }),
-    gust: () => socket.send('gust', { amplitude: [c.gx, c.gy, c.gz], duration: c.gdur }),
     payload: () => {
-      socket.send('payload', { mass: c.pm, position: [c.px, c.py, c.pz] });
-      hooks.onPayload?.(c.pm, [c.px, c.py, c.pz]);
+      const position = [c.px, c.py, c.pz];
+      socket.send('payload', { mass: c.grams / 1000, position });
+      hooks.onPayload(c.grams / 1000, position);
     },
     com: () => socket.send('com_offset', { r: [c.cx, c.cy, c.cz] }),
-    health: (i) => () => socket.send('motor_health', { motor: i, health: c[`h${i}`] }),
+    health: (motor) => socket.send('motor_health', { motor, health: c['h' + motor] / 100 }),
+    autopilot: () => socket.send('autopilot', { on: c.autopilot }),
+    pause: () => socket.send('pause', { on: c.paused }),
   };
-
   socket.on('open', () => {
-    socket.send('autopilot', { on: c.autopilot });
-    socket.send('pause', { on: c.paused });
-    Object.entries(send).forEach(([k, fn]) => {
-      if (k === 'gust') return;
-      if (k === 'health') [1, 2, 3, 4].forEach((i) => fn(i)());
-      else fn();
-    });
-  });
-
-  const fMode = gui.addFolder('Режим');
-  const ctlAuto = fMode.add(c, 'autopilot').name('Автостабилизация').onChange((on) => {
-    socket.send('autopilot', { on });
-    syncManual();
-  });
-  const ctlPause = fMode.add(c, 'paused').name('Пауза  [Space]').onChange((on) => socket.send('pause', { on }));
-  fMode.add({ reset }, 'reset').name('↺ Сброс  [R]');
-  fMode.add(c, 'follow').name('Камера за дроном  [C]').onChange((on) => hooks.onFollow?.(on));
-  fMode.add(c, 'trail').name('След полёта').onChange((on) => hooks.onTrail?.(on));
-  fMode.add({ clear: () => hooks.onClearTrail?.() }, 'clear').name('Стереть след');
-  fMode.add(c, 'charts').name('Графики  [G]').onChange((on) => hooks.onCharts?.(on));
-  fMode.add({ csv: () => hooks.onCSV?.() }, 'csv').name('⤓ Скачать полёт (CSV)');
-
-  const fTarget = gui.addFolder('Цель автопилота');
-  fTarget.add(c, 'tx', -20, 20, 0.1).name('x, м (восток)').onChange(send.target);
-  fTarget.add(c, 'ty', -20, 20, 0.1).name('y, м (север)').onChange(send.target);
-  fTarget.add(c, 'tz', 0, 15, 0.1).name('z, м (высота)').onChange(send.target);
-  fTarget.add(c, 'tyaw', -180, 180, 1).name('рыскание, °').onChange(send.target);
-  fTarget.add({ hint: 'двойной клик по земле' }, 'hint').name('или').disable();
-
-  const fManual = gui.addFolder('Ручные тяги, Н').close();
-  const ctlMotors = [1, 2, 3, 4].map((i) =>
-    fManual.add(c, `t${i}`, 0, params.max_thrust, 0.01).name(`T${i}`).onChange(send.motors),
-  );
-  const ctlAll = fManual
-    .add(c, 'tall', 0, params.max_thrust, 0.01)
-    .name('все вместе')
-    .onChange((v) => {
-      [1, 2, 3, 4].forEach((i) => (c[`t${i}`] = v));
-      ctlMotors.forEach((m) => m.updateDisplay());
-      send.motors();
-    });
-  const ctlHover = fManual.add({ hover: () => ctlAll.setValue(hover) }, 'hover').name(`= зависание (${hover} Н)`);
-  function syncManual() {
-    [...ctlMotors, ctlAll, ctlHover].forEach((m) => m.enable(!c.autopilot));
-    if (!c.autopilot) fManual.open();
-  }
-
-  const fWind = gui.addFolder('Ветер, м/с');
-  fWind.add(c, 'wx', -15, 15, 0.1).name('x (на восток)').onChange(send.wind);
-  fWind.add(c, 'wy', -15, 15, 0.1).name('y (на север)').onChange(send.wind);
-  fWind.add(c, 'wz', -5, 5, 0.1).name('z (вверх)').onChange(send.wind);
-  fWind.add(c, 'sigma', 0, 5, 0.1).name('турбулентность σ').onChange(send.wind);
-  const fGust = fWind.addFolder('Порыв «1 − cos»').close();
-  fGust.add(c, 'gx', -15, 15, 0.1).name('амплитуда x');
-  fGust.add(c, 'gy', -15, 15, 0.1).name('амплитуда y');
-  fGust.add(c, 'gz', -5, 5, 0.1).name('амплитуда z');
-  fGust.add(c, 'gdur', 0.2, 5, 0.1).name('длительность, с');
-  fGust.add({ go: send.gust }, 'go').name('💨 Порыв!');
-
-  const fPayload = gui.addFolder('Груз').close();
-  fPayload.add(c, 'pm', 0, 1, 0.01).name('масса, кг').onChange(send.payload);
-  fPayload.add(c, 'px', -0.2, 0.2, 0.005).name('x, м (вперёд)').onChange(send.payload);
-  fPayload.add(c, 'py', -0.2, 0.2, 0.005).name('y, м (влево)').onChange(send.payload);
-  fPayload.add(c, 'pz', -0.3, 0.05, 0.005).name('z, м (вверх)').onChange(send.payload);
-
-  const fCom = gui.addFolder('Смещение центра масс, м').close();
-  fCom.add(c, 'cx', -0.08, 0.08, 0.002).name('x (вперёд)').onChange(send.com);
-  fCom.add(c, 'cy', -0.08, 0.08, 0.002).name('y (влево)').onChange(send.com);
-  fCom.add(c, 'cz', -0.08, 0.08, 0.002).name('z (вверх)').onChange(send.com);
-
-  const fHealth = gui.addFolder('Исправность моторов').close();
-  const ctlHealth = [1, 2, 3, 4].map((i) =>
-    fHealth.add(c, `h${i}`, 0, 1, 0.01).name(`мотор ${i}`).onChange(send.health(i)),
-  );
-  fHealth.add({ fix: () => ctlHealth.forEach((h) => h.setValue(1)) }, 'fix').name('все исправны');
-
-  const all = () => gui.controllersRecursive();
-  const ctl = (prop) => all().find((x) => x.property === prop);
-  const set = (vals) => Object.entries(vals).forEach(([k, v]) => ctl(k).setValue(v));
-  const fScen = gui.addFolder('Сценарии').close();
-  const scenarios = {
-    'Висение на 2 м': () => set({ tx: 0, ty: 0, tz: 2, tyaw: 0 }),
-    'Перелёт в (5, 5, 3)': () => set({ tx: 5, ty: 5, tz: 3, tyaw: 45 }),
-    'Ветер 5 м/с + турбулентность': () => set({ wx: 5, wy: 0, wz: 0, sigma: 1 }),
-    'Боковой порыв 8 м/с': () => {
-      set({ gx: 0, gy: 8, gz: 0, gdur: 1.5 });
-      send.gust();
-    },
-    'Груз 300 г, смещён вперёд': () => set({ pm: 0.3, px: 0.08, py: 0, pz: -0.08 }),
-    'Мотор 1 ослаб до 60%': () => set({ h1: 0.6 }),
-    'Полный отказ мотора 3': () => set({ h3: 0 }),
-  };
-  Object.keys(scenarios).forEach((name) => fScen.add(scenarios, name));
-
-  function reset() {
-    socket.send('reset');
-    const keep = { follow: c.follow, trail: c.trail, charts: c.charts };
-    Object.assign(c, defaults, keep);
-    all().forEach((x) => x.updateDisplay());
-    syncManual();
-    hooks.onPayload?.(0, [0, 0, 0]);
-    hooks.onReset?.();
-  }
-
-  function setTarget(x, y) {
-    c.tx = +x.toFixed(1);
-    c.ty = +y.toFixed(1);
-    all().forEach((x) => x.updateDisplay());
+    send.pause();
+    send.motors();
     send.target();
+    send.wind();
+    send.payload();
+    send.com();
+    motors.forEach(send.health);
+    send.autopilot();
+    $('gust').disabled = false;
+  });
+  socket.on('close', () => $('gust').disabled = true);
+  $('gust').disabled = true;
+  function gust() {
+    if ($('gust').disabled) return notify('Для порыва нужна связь с сервером');
+    socket.send('gust', { amplitude: [c.gx, c.gy, c.gz], duration: c.gdur });
+    notify(c.paused ? 'Порыв начнётся после паузы' : 'Порыв ветра · ' + c.gdur + ' с');
   }
 
-  function sync(state) {
-    if (state.autopilot !== c.autopilot) {
-      c.autopilot = state.autopilot;
-      ctlAuto.updateDisplay();
-      syncManual();
-    }
-    if (state.paused !== c.paused) {
-      c.paused = state.paused;
-      ctlPause.updateDisplay();
-    }
+  // Ползунок и поле ввода используют одно значение и одни ограничения.
+  const fields = {};
+  function field(parent, key, title, min, max, step, unit, change, endpoints = false) {
+    const el = document.createElement('div');
+    el.className = 'field';
+    el.innerHTML = `
+      <div class="row"><label for="${key}">${title}</label>
+        <span class="value"><input type="number" aria-label="${title}, ${unit}"/>${unit}</span>
+      </div>
+      <input type="range" id="${key}" aria-label="${title}, ${unit}"/>
+      ${endpoints ? `<div class="row limits"><span>${min}</span><span>${max} ${unit}</span></div>` : ''}`;
+    $(parent).append(el);
+    const [number, range] = el.querySelectorAll('input');
+    for (const input of [range, number]) Object.assign(input, { min, max, step });
+    fields[key] = () => {
+      number.value = range.value = c[key];
+      range.style.setProperty('--fill', (100 * (range.valueAsNumber - min) / (range.max - min)) + '%');
+    };
+    range.oninput = () => {
+      c[key] = range.valueAsNumber;
+      fields[key]();
+      change?.();
+    };
+    number.onchange = () => {
+      if (!Number.isFinite(number.valueAsNumber)) return fields[key]();
+      range.value = number.value;
+      range.oninput();
+    };
+    number.onblur = fields[key];
+    return { number, range };
   }
 
-  const actions = {
-    togglePause: () => ctlPause.setValue(!c.paused),
-    reset,
-    toggleFollow: () => ctl('follow').setValue(!c.follow),
-    toggleCharts: () => ctl('charts').setValue(!c.charts),
+  field('mass', 'grams', 'Масса груза', 0, 1000, 10, 'г', send.payload, true);
+  field('position', 'px', 'Вперёд (X)', -0.2, 0.2, 0.005, 'м', send.payload);
+  field('position', 'py', 'Влево (Y)', -0.2, 0.2, 0.005, 'м', send.payload);
+  field('position', 'pz', 'Вверх (Z)', -0.3, 0.05, 0.005, 'м', send.payload);
+
+  const direction = $('direction');
+  directions.forEach((name, i) => direction.add(new Option(name, i * 45)));
+  const custom = new Option('По осям', 'custom');
+  custom.disabled = true;
+  direction.add(custom);
+  function showWind() {
+    direction.value = c.angle % 45 === 0 ? String(c.angle) : 'custom';
+    $('wind-direction').style.transform = `rotate(${90 - c.angle}deg)`;
+    // При вводе по осям модуль может превысить 15 м/с.
+    const limit = Math.max(15, c.speed);
+    speed.range.max = speed.number.max = limit;
+    $('wind-speed').querySelector('.limits span:last-child').textContent = limit + ' м/с';
+    fields.speed();
+    fields.wx();
+    fields.wy();
+  }
+  function fromDirection() {
+    const a = c.angle * DEG;
+    c.wx = +(c.speed * Math.cos(a)).toFixed(3);
+    c.wy = +(c.speed * Math.sin(a)).toFixed(3);
+    showWind();
+    send.wind();
+  }
+  function fromAxes() {
+    c.speed = +Math.hypot(c.wx, c.wy).toFixed(1);
+    if (c.speed) c.angle = (Math.atan2(c.wy, c.wx) / DEG + 360) % 360;
+    showWind();
+    send.wind();
+  }
+  direction.onchange = () => {
+    c.angle = +direction.value;
+    c.speed = Math.min(15, c.speed);
+    fromDirection();
+  };
+  const speed = field('wind-speed', 'speed', 'Скорость ветра', 0, 15, 0.1, 'м/с', fromDirection, true);
+  field('wind-extra', 'sigma', 'Турбулентность σ', 0, 5, 0.1, 'м/с', send.wind);
+  field('axes', 'wx', 'На восток (X)', -15, 15, 0.001, 'м/с', fromAxes);
+  field('axes', 'wy', 'На север (Y)', -15, 15, 0.001, 'м/с', fromAxes);
+  field('axes', 'wz', 'Вверх (Z)', -5, 5, 0.1, 'м/с', send.wind);
+  field('gust-fields', 'gx', 'На восток (X)', -15, 15, 0.1, 'м/с');
+  field('gust-fields', 'gy', 'На север (Y)', -15, 15, 0.1, 'м/с');
+  field('gust-fields', 'gz', 'Вверх (Z)', -5, 5, 0.1, 'м/с');
+  field('gust-fields', 'gdur', 'Длительность', 0.2, 5, 0.1, 'с');
+  $('gust').onclick = gust;
+
+  field('altitude', 'tz', 'Высота', 0, 15, 0.1, 'м', send.target, true);
+  field('coordinates', 'tx', 'На восток (X)', -20, 20, 0.1, 'м', send.target);
+  field('coordinates', 'ty', 'На север (Y)', -20, 20, 0.1, 'м', send.target);
+  field('coordinates', 'tyaw', 'Рыскание', -180, 180, 1, '°', send.target);
+  field('com', 'cx', 'Вперёд (X)', -0.08, 0.08, 0.002, 'м', send.com);
+  field('com', 'cy', 'Влево (Y)', -0.08, 0.08, 0.002, 'м', send.com);
+  field('com', 'cz', 'Вверх (Z)', -0.08, 0.08, 0.002, 'м', send.com);
+  function allThrust() {
+    motors.forEach(i => {
+      c['t' + i] = c.tall;
+      fields['t' + i]();
+    });
+    fields.tall();
+    send.motors();
+  }
+  field('thrust', 'tall', 'Все моторы', 0, params.max_thrust, 0.001, 'Н', allThrust);
+  motors.forEach(i => {
+    field('thrust', 't' + i, 'Тяга мотора ' + i, 0, params.max_thrust, 0.001, 'Н', send.motors);
+    field('health', 'h' + i, 'Мотор ' + i, 0, 100, 1, '%', () => send.health(i));
+  });
+  $('hover').textContent = `Зависание без груза · ${hover} Н на мотор`;
+  $('hover').onclick = () => {
+    c.tall = hover;
+    allThrust();
+  };
+  $('repair').onclick = () => motors.forEach(i => {
+    c['h' + i] = 100;
+    fields['h' + i]();
+    send.health(i);
+  });
+
+  function showMode() {
+    $('autopilot').checked = c.autopilot;
+    $('manual').open = !c.autopilot;
+    $('manual-hint').hidden = $('manual').hidden = c.autopilot;
+    $('goal-key').hidden = $('setpoint-key').hidden = !c.autopilot;
+    $('pause').firstElementChild.replaceWith(createElement(c.paused ? Play : Pause));
+    const action = c.paused ? 'Продолжить' : 'Пауза';
+    $('pause').lastElementChild.textContent = action;
+    $('pause').setAttribute('aria-label', action);
+  }
+  $('autopilot').onchange = () => {
+    c.autopilot = $('autopilot').checked;
+    showMode();
+    send.autopilot();
+    if (!c.autopilot) $('manual').scrollIntoView({ block: 'nearest' });
+  };
+  $('trail').onchange = () => {
+    $('path-key').hidden = !$('trail').checked;
+    hooks.onTrail($('trail').checked);
   };
 
-  syncManual();
-  return { gui, sync, setTarget, actions };
+  function refresh() {
+    Object.values(fields).forEach(update => update());
+    showWind();
+    showMode();
+  }
+  const scenarios = [
+    ['Висение на 2 м', { tx: 0, ty: 0, tz: 2, tyaw: 0 }, send.target],
+    ['Перелёт к точке (5, 5, 3) м', { tx: 5, ty: 5, tz: 3, tyaw: 45 }, send.target],
+    ['Ветер 5 м/с с турбулентностью', { wx: 5, wy: 0, wz: 0, sigma: 1 }, fromAxes],
+    ['Боковой порыв 8 м/с', { gx: 0, gy: 8, gz: 0, gdur: 1.5 }, gust],
+    ['Груз 300 г по центру', { grams: 300, px: 0, py: 0, pz: -0.08 }, send.payload],
+    ['Груз 300 г со смещением вперёд', { grams: 300, px: 0.08, py: 0, pz: -0.08 }, send.payload],
+    ['Мотор 1 ослаб до 60%', { h1: 60 }, () => send.health(1)],
+    ['Отказ мотора 3', { h3: 0 }, () => send.health(3)],
+  ];
+  scenarios.forEach(([label], i) => $('scenario').add(new Option(label, i)));
+  $('scenario').onchange = () => {
+    const [label, values, apply] = scenarios[$('scenario').value];
+    $('scenario').value = '';
+    Object.assign(c, values);
+    apply();
+    refresh();
+    if (apply !== gust) notify(label);
+  };
+  function setTarget(x, y) {
+    const clamp = v => Math.max(-20, Math.min(20, +v.toFixed(1)));
+    c.tx = clamp(x);
+    c.ty = clamp(y);
+    fields.tx();
+    fields.ty();
+    send.target();
+    notify(`Цель · X ${c.tx} м · Y ${c.ty} м · Z ${c.tz} м`);
+  }
+
+  function setView(view) {
+    for (const name of ['follow', 'free', 'fit']) $(name).setAttribute('aria-pressed', view === name);
+    hooks.onView(view);
+  }
+  function expand() {
+    const on = document.body.classList.toggle('expanded');
+    $('expand').setAttribute('aria-pressed', on);
+    $('expand').title = on ? 'Свернуть сцену (Esc)' : 'Развернуть сцену';
+    $('expand').setAttribute('aria-label', $('expand').title);
+    $('expand').replaceChildren(createElement(on ? Minimize : Maximize));
+  }
+  const actions = {
+    togglePause() {
+      c.paused = !c.paused;
+      showMode();
+      send.pause();
+    },
+    reset() {
+      Object.assign(c, defaults);
+      socket.send('reset');
+      hooks.onPayload(0, [0, 0, 0]);
+      hooks.onReset();
+      refresh();
+      notify('Условия полёта сброшены');
+    },
+    toggleFollow: () => setView($('follow').ariaPressed === 'true' ? 'free' : 'follow'),
+    toggleCharts(on = $('charts').hidden) {
+      $('graphs').setAttribute('aria-pressed', on);
+      $('overview').setAttribute('aria-pressed', !on);
+      $('charts').hidden = !on;
+      $('charts').parentElement.classList.toggle('with-charts', on);
+    },
+  };
+  $('pause').onclick = actions.togglePause;
+  $('reset').onclick = actions.reset;
+  $('follow').onclick = actions.toggleFollow;
+  $('free').onclick = () => setView('free');
+  $('fit').onclick = () => setView('fit');
+  $('expand').onclick = expand;
+  $('graphs').onclick = () => actions.toggleCharts(true);
+  $('overview').onclick = () => actions.toggleCharts(false);
+  $('erase').onclick = hooks.onClearTrail;
+  $('export').onclick = hooks.onCSV;
+  $('help').onclick = () => $('guide').showModal();
+  window.addEventListener('keydown', (e) => {
+    if ($('guide').open || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (e.code === 'Escape' && document.body.classList.contains('expanded')) return expand();
+    if (e.target.closest?.('input:not([type=checkbox]), select') || (e.code === 'Space' && e.target.closest?.('button, summary, input[type=checkbox]'))) return;
+    const act = { Space: 'togglePause', KeyR: 'reset', KeyC: 'toggleFollow', KeyG: 'toggleCharts' }[e.code];
+    if (act) {
+      e.preventDefault();
+      actions[act]();
+    }
+  });
+  refresh();
+  return { setTarget, setView };
 }
