@@ -230,13 +230,13 @@ export function createUI(socket, params, hooks) {
   }
 
   let latest = null, drawing = null;
-  function startDrawing({ redJohn }) {
+  function startDrawing() {
     if (!latest) return notify('Дождитесь подключения к серверу');
     const [, qx, qy] = latest.quat;
     if (latest.pos[2] === 0 && 1 - 2 * (qx * qx + qy * qy) < Math.SQRT1_2) {
       return notify('Перед полётом нажмите «Сброс»');
     }
-    const route = smileRoute(latest.pos, redJohn);
+    const route = smileRoute(latest.pos);
     drawing = { route, start: latest.t, next: 0, done: false };
     c.tz = route.center[2];
     c.tyaw = 0;
@@ -247,9 +247,8 @@ export function createUI(socket, params, hooks) {
     $('trail').checked = true;
     $('trail').onchange();
     hooks.onClearTrail();
-    hooks.onDrawing(route.center, redJohn);
+    hooks.onDrawing(route.center);
     setView('fit');
-    $('drawing-name').textContent = redJohn ? 'Red John' : 'Смайлик';
     $('drawing').hidden = false;
     $('drawing-stage').textContent = 'Подготовка';
     $('drawing-progress').value = 0;
@@ -318,20 +317,19 @@ export function createUI(socket, params, hooks) {
     ['Висение на 2 м', { tx: 0, ty: 0, tz: 2, tyaw: 0 }, send.target],
     ['Груз 200 г по центру', cargo, send.payload],
     ['Груз 200 г на 8 см вперёд', { ...cargo, px: 0.08 }, send.payload],
-    ['Смайлик', { redJohn: false }, startDrawing],
     ['Перелёт к точке (5, 5, 3) м', { tx: 5, ty: 5, tz: 3, tyaw: 45 }, send.target],
     ['Постоянный ветер 5 м/с', { wx: 5, wy: 0, wz: 0, sigma: 0 }, fromAxes],
     ['Ветер 5 м/с с турбулентностью', { wx: 5, wy: 0, wz: 0, sigma: 1 }, fromAxes],
     ['Боковой порыв 8 м/с', { gx: 0, gy: 8, gz: 0, gdur: 1.5 }, gust],
     ['Мотор 1 ослаб до 60%', { h1: 60 }, () => send.health(1)],
     ['Отказ мотора 3', { h3: 0 }, () => send.health(3)],
-    ['Смайлик Red John', { redJohn: true }, startDrawing],
+    ['Смайлик Red John', {}, startDrawing],
   ];
   scenarios.forEach(([label], i) => $('scenario').add(new Option(label, i)));
   $('scenario').onchange = () => {
     const [label, values, apply] = scenarios[$('scenario').value];
     $('scenario').value = '';
-    if (apply === startDrawing) return startDrawing(values);
+    if (apply === startDrawing) return startDrawing();
     leaveDrawing(true);
     Object.assign(c, values);
     apply();

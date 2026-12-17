@@ -1,5 +1,5 @@
 // Горизонтальная плоскость XY, север сверху. Между штрихами дрон
-// продолжает лететь, но эти участки не попадают в след.
+// продолжает лететь, но эти участки не попадают в красный след.
 const lerp = (a, b, u) => a + (b - a) * u;
 const ease = u => u * u * (3 - 2 * u);
 const move = (a, b) => u => a.map((v, i) => lerp(v, b[i], ease(u)));
@@ -26,20 +26,7 @@ function smile(u) {
   return [1.94 * v, -1.68 + 1.26 * v * v + 0.12 * v + 0.04 * Math.sin(5 * v)];
 }
 
-const classicStrokes = [
-  ['Контур', 11, u => {
-    const angle = 2 * Math.PI * ease(u);
-    return [3 * Math.cos(angle), 3 * Math.sin(angle)];
-  }],
-  ['Левый глаз', 1.6, move([-1.55, 0.65], [-0.65, 1.05])],
-  ['Правый глаз', 1.6, move([0.65, 1.05], [1.55, 0.65])],
-  ['Улыбка', 4, u => {
-    const v = 2 * ease(u) - 1;
-    return [1.65 * v, -1.65 + 0.9 * v * v];
-  }],
-];
-
-const redJohnStrokes = [
+const strokes = [
   ['Контур', 13, outline],
   ['Левый глаз', 3.6, eye(-1.06, 1.06, 1.08)],
   ['Правый глаз', 3.6, eye(0.94, 1.15, 0.83)],
@@ -47,8 +34,7 @@ const redJohnStrokes = [
   ['Последний штрих', 1.6, move([-0.78, -1.48], [-0.8, -2.68])],
 ];
 
-export function smileRoute(pos, redJohn = true) {
-  const strokes = redJohn ? redJohnStrokes : classicStrokes;
+export function smileRoute(pos) {
   const center = pos.slice(0, 2).map(v => Math.max(-13, Math.min(13, Math.round(v))));
   const altitude = 3;
   const parts = [];

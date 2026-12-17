@@ -239,6 +239,8 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     await until(s => s.paused);
     await click('trail');
     await click('autopilot');
+    const smiles = await page.locator('#scenario option').filter({ hasText: 'Смайлик' }).allTextContents();
+    assert.deepEqual(smiles, ['Смайлик Red John']);
     const draw = () => preset('Смайлик Red John');
     const trailColor = () => page.locator('#path-key i').evaluate(el => getComputedStyle(el).backgroundColor);
     const orange = await trailColor();
@@ -263,10 +265,6 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     assert.ok(await page.isHidden('#drawing'));
     assert.equal(state.t, t);
     await draw();
-    await preset('Смайлик');
-    assert.equal(await trailColor(), orange);
-    assert.equal(await page.textContent('#drawing-name'), 'Смайлик');
-    await selected('fit');
     await preset('Висение на 2 м');
     assert.equal(await trailColor(), orange);
     await until(s => s.target.pos.join() === '0,0,2');
