@@ -27,3 +27,17 @@ test('Команды остаются в пределах допустимых �
     assert.ok(Math.abs(x) <= 20 && Math.abs(y) <= 20);
   }
 });
+
+test('Обычный смайлик рисует круг, два глаза и улыбку без лишних линий', () => {
+  const route = smileRoute([0, 0, 2], false);
+  const strokes = [];
+  let down = false;
+  for (let t = 0; t <= route.duration; t += 0.02) {
+    const { draw, name, xy } = route.sample(t);
+    if (draw && !down) strokes.push(name);
+    if (name === 'Контур') assert.ok(Math.abs(Math.hypot(...xy) - 3) < 1e-6);
+    down = draw;
+  }
+  assert.deepEqual(strokes, ['Контур', 'Левый глаз', 'Правый глаз', 'Улыбка']);
+  assert.ok(!route.sample(route.duration).draw);
+});

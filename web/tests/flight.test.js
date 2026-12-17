@@ -73,16 +73,18 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
   });
 
   await t.test('Груз, положение и дополнительное смещение центра масс', async () => {
-    await preset('Груз 300 г по центру');
-    await until(s => near(s.mass, params.mass + 0.3));
-    await preset('Груз 300 г со смещением вперёд');
-    await until(s => s.com[0] > 0);
+    await preset('Груз 200 г по центру');
+    await until(s => near(s.mass, params.mass + 0.2));
+    assert.deepEqual(sent.payload.position, [0, 0, -0.05]);
+    await preset('Груз 200 г на 8 см вперёд');
+    await until(s => near(s.mass, params.mass + 0.2) && near(s.com[0], 0.2 * 0.08 / s.mass));
+    assert.deepEqual(sent.payload.position, [0.08, 0, -0.05]);
     await open('Положение груза');
-    await change('grams', 200);
+    await change('grams', 250);
     await change('px', 0.02);
     await change('py', -0.01);
     await change('pz', -0.06);
-    await until(s => near(s.mass, params.mass + 0.2) && s.com[1] < 0);
+    await until(s => near(s.mass, params.mass + 0.25) && s.com[1] < 0);
     assert.deepEqual(sent.payload.position, [0.02, -0.01, -0.06]);
     await open('Смещение центра масс');
     await change('cx', 0.01);
@@ -141,6 +143,8 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     await preset('Ветер 5 м/с с турбулентностью');
     await until(s => sent.wind.sigma === 1 && s.wind[0] !== 5);
     assert.deepEqual(sent.wind.v, [5, 0, 0]);
+    await preset('Постоянный ветер 5 м/с');
+    await until(s => sent.wind.sigma === 0 && s.wind.join() === '5,0,0');
   });
 
   await t.test('Деградация, отказ и восстановление всех моторов', async () => {
@@ -204,10 +208,10 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
   });
 
   await t.test('CSV содержит запись полёта с заданным грузом', async () => {
-    await preset('Груз 300 г по центру');
-    await until(s => near(s.mass, params.mass + 0.3));
+    await preset('Груз 200 г по центру');
+    await until(s => near(s.mass, params.mass + 0.2));
     await page.waitForFunction(mass =>
-      document.getElementById('weight').textContent === mass.toFixed(3).replace('.', ','), params.mass + 0.3);
+      document.getElementById('weight').textContent === mass.toFixed(3).replace('.', ','), params.mass + 0.2);
     const pending = page.waitForEvent('download');
     await click('export');
     const file = await pending;
@@ -215,7 +219,7 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     const columns = rows[0].split(',');
     assert.ok(rows.length > 2);
     assert.equal(columns.length, 43);
-    assert.equal(Number(rows.at(-1).split(',')[columns.indexOf('mass')]), params.mass + 0.3);
+    assert.equal(Number(rows.at(-1).split(',')[columns.indexOf('mass')]), params.mass + 0.2);
   });
   await t.test('Мобильная вёрстка и управление ветром', async () => {
     await page.setViewportSize({ width: 360, height: 800 });
@@ -259,6 +263,10 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     assert.ok(await page.isHidden('#drawing'));
     assert.equal(state.t, t);
     await draw();
+    await preset('Смайлик');
+    assert.equal(await trailColor(), orange);
+    assert.equal(await page.textContent('#drawing-name'), 'Смайлик');
+    await selected('fit');
     await preset('Висение на 2 м');
     assert.equal(await trailColor(), orange);
     await until(s => s.target.pos.join() === '0,0,2');
@@ -282,7 +290,7 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     await click('theme');
     assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
     await click('pause');
-    await preset('Груз 300 г по центру');
+    await preset('Груз 200 г по центру');
     await preset('Перелёт к точке (5, 5, 3) м');
     await preset('Мотор 1 ослаб до 60%');
     await change('speed', 4);
@@ -293,7 +301,7 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     await page.waitForSelector('#conn:not(.on)');
     await page.waitForSelector('#conn.on');
     assert.notEqual(connection, previous);
-    await until(s => s.paused && !s.autopilot && near(s.mass, params.mass + 0.3)
+    await until(s => s.paused && !s.autopilot && near(s.mass, params.mass + 0.2)
       && s.target.pos.join() === '5,5,3' && s.health[0] === 0.6);
     await click('pause');
     await until(s => s.wind[0] === 4 && near(s.thrust[0], 1.2) && s.thrust[1] === 2);

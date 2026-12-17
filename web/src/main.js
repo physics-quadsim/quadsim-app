@@ -143,9 +143,9 @@ const ui = createUI(socket, params, {
     }
   },
   onTrail: (on) => (trail.visible = on),
-  onDrawing(center) {
+  onDrawing(center, redJohn = false) {
     drawingCenter = center ? vec(center) : null;
-    viewport.classList.toggle('red-john', !!center);
+    viewport.classList.toggle('red-john', redJohn);
     updateTrailColor();
     trail.material.linewidth = center ? 5 : 3;
     penDown = false;
