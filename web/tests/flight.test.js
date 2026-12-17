@@ -244,12 +244,13 @@ test('QuadSim в браузере', { timeout: 120_000 }, async (t) => {
     const draw = () => preset('Смайлик Red John');
     const trailColor = () => page.locator('#path-key i').evaluate(el => getComputedStyle(el).backgroundColor);
     const orange = await trailColor();
-    const red = 'rgb(211, 11, 24)';
+    await click('theme');
+    const otherOrange = await trailColor();
+    assert.notEqual(orange, otherOrange);
     await draw();
-    assert.equal(await trailColor(), red);
+    assert.equal(await trailColor(), otherOrange);
     await click('theme');
-    assert.equal(await trailColor(), red);
-    await click('theme');
+    assert.equal(await trailColor(), orange);
     await selected('fit');
     assert.ok(await page.isChecked('#trail'));
     await until(s => s.autopilot && s.paused);

@@ -57,10 +57,6 @@ const targetLabel = document.getElementById('target-label');
 let penDown = false;
 let drawingCenter = null;
 
-function updateTrailColor() {
-  trail.material.color.set(getComputedStyle(viewport).getPropertyValue('--trail').trim());
-}
-
 function clearTrail() {
   trailGeom.instanceCount = 0;
   penDown = false;
@@ -125,7 +121,7 @@ const ui = createUI(socket, params, {
     charts.updateTheme();
     const style = getComputedStyle(document.documentElement);
     const color = key => new THREE.Color(style.getPropertyValue('--' + key).trim());
-    updateTrailColor();
+    trail.material.color.copy(color('accent'));
     const goal = color('goal');
     targetMaterial.color.copy(goal);
     yaw.setColor(goal);
@@ -145,8 +141,6 @@ const ui = createUI(socket, params, {
   onTrail: (on) => (trail.visible = on),
   onDrawing(center) {
     drawingCenter = center ? vec(center) : null;
-    viewport.classList.toggle('red-john', !!center);
-    updateTrailColor();
     trail.material.linewidth = center ? 5 : 3;
     penDown = false;
   },
